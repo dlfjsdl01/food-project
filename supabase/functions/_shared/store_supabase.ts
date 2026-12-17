@@ -1,0 +1,113 @@
+// The collector's Store on Supabase, through a service-role client.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Api, Job, LaneName, NewJob, Store } from "./collector.ts";
+
+function check<T>(res: { data: T; error: { message: string } | null }, what: string): T {
+  if (res.error) throw new Error(`${what}: ${res.error.message}`);
+  return res.data;
+}
+
+function chunks<T>(rows: T[], size = 500): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
+export function supabaseStore(db: SupabaseClient): Store {
+  const upsert = async (table: string, rows: object[], onConflict: string) => {
+    for (const part of chunks(rows)) check(await db.from(table).upsert(part, { onConflict }), `upsert ${table}`);
+  };
+  const updateJob = async (job: Job, fields: Record<string, unknown>) => {
+    check(
+      await db
+        .from("collect_jobs")
+        .update({ ...fields, params: job.params, locked_until: null, updated_at: new Date().toISOString() })
+        .eq("job_key", job.job_key),
+      "update collect_jobs",
+    );
+  };
+
+  return {
+    async enqueue(jobs: NewJob[], refresh: boolean) {
+      for (const part of chunks(jobs)) check(await db.rpc("enqueue_collect_jobs", { p_jobs: part, p_refresh: refresh }), "enqueue_collect_jobs");
+    },
+    async claim(lane: LaneName, excludeSources: string[]) {
+      const rows = check(await db.rpc("claim_collect_job", { p_lane: lane, p_exclude_sources: excludeSources }), "claim_collect_job") as Job[] | null;
+      return rows?.[0] ?? null;
+    },
+    async complete(job) {
+      await updateJob(job, { status: "done", last_error: null, finished_at: new Date().toISOString() });
+    },
+    async requeue(job, runAfter) {
+      await updateJob(job, { status: "pending", attempts: 0, run_after: runAfter.toISOString() });
+    },
+    async fail(job, error, runAfter, final) {
+      await updateJob(job, { status: final ? "failed" : "pending", last_error: error, run_after: runAfter.toISOString() });
+    },
+    async bumpUsage(api: Api, day: string, calls: number) {
+      return check(await db.rpc("bump_api_usage", { p_api: api, p_day: day, p_calls: calls }), "bump_api_usage") as number;
+    },
+    async getState<T>(key: string) {
+      const rows = check(await db.from("collector_state").select("value").eq("key", key).limit(1), "read collector_state") as { value: T }[];
+      return rows[0]?.value ?? null;
+    },
+    async setState(key, value) {
+      check(await db.from("collector_state").upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" }), "write collector_state");
+    },
+
+    async knownArticleIds(ids) {
+      if (!ids.length) return new Set();
+      const rows = check(await db.from("china_articles").select("article_id").in("article_id", ids), "read china_articles") as { article_id: number }[];
+      return new Set(rows.map((r) => Number(r.article_id)));
+    },
+    async saveChinaArticle(article, own, derived) {
+      check(await db.rpc("save_china_article", { p_article: article, p_own: own, p_derived: derived }), "save_china_article");
+    },
+    async replaceAtMarketDay(date, market, rows) {
+      check(await db.rpc("replace_at_market_day", { p_date: date, p_market: market, p_rows: rows }), "replace_at_market_day");
+    },
+    async upsertKamis(rows) {
+      await upsert("kamis_prices", rows, "survey_date,kind,item_code,variety_name,grade_name,market_name");
+    },
+    async upsertFx(rows) {
+      await upsert("fx_rates", rows, "rate_date,currency");
+    },
+    async upsertCustomsTotals(rows) {
+      const now = new Date().toISOString();
+      await upsert("customs_totals", rows.map((r) => ({ ...r, fetched_at: now })), "ym,hs_code");
+    },
+    async upsertCustomsImports(rows) {
+      const now = new Date().toISOString();
+      await upsert("customs_imports", rows.map((r) => ({ ...r, fetched_at: now })), "ym,hs_code,country_code");
+    },
+    async knownExporters(sinceYm) {
+      const rows = check(await db.rpc("customs_known_exporters", { p_since: sinceYm }), "customs_known_exporters") as unknown as (string | Record<string, string>)[];
+      return rows.map((r) => (typeof r === "string" ? r : Object.values(r)[0]));
+    },
+    async customsCheck(ym) {
+      const rows = check(await db.rpc("customs_month_check", { p_ym: ym }), "customs_month_check") as Record<string, string | number>[];
+      return rows.map((r) => ({
+        hs_code: String(r.hs_code),
+        total_weight: Number(r.total_weight),
+        total_value: Number(r.total_value),
+        country_weight: Number(r.country_weight),
+        country_value: Number(r.country_value),
+      }));
+    },
+    async setCustomsMonth(ym, confirmed, note) {
+      check(
+        await db.from("customs_months").upsert({ ym, confirmed, note, checked_at: new Date().toISOString() }, { onConflict: "ym" }),
+        "write customs_months",
+      );
+    },
+    async latestConfirmedMonth() {
+      const rows = check(
+        await db.from("customs_months").select("ym").eq("confirmed", true).order("ym", { ascending: false }).limit(1),
+        "read customs_months",
+      ) as { ym: string }[];
+      return rows[0]?.ym ?? null;
+    },
+  };
+}
