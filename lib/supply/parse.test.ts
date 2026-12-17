@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import { isWebUrl, parseSupply, priceMonthOf, type SupplyValues } from "./parse";
+
+const filled: SupplyValues = {
+  meeting: "2026-12",
+  published_on: "2026-12-16",
+  source_url: "https://scs.moa.gov.cn/jcyj/202612/t20261216_6491022.htm",
+  planted_area: "1,285",
+  yield_per_mu: "1.28",
+  production: "1,645",
+  exports: "341",
+  opening_stock: "297",
+  closing_stock: "332",
+  processing: "452",
+  wholesale_price: "8.61",
+};
+
+describe("supply sheet input", () => {
+  it("reads numbers typed with thousands separators and reports the price of the month before the meeting", () => {
+    const { row, errors } = parseSupply(filled);
+    expect(errors).toEqual({});
+    expect(row).toMatchObject({ meeting: "2026-12", price_month: "2026-11", planted_area: 1285, production: 1645, wholesale_price: 8.61 });
+    expect(priceMonthOf("2027-01")).toBe("2026-12");
+  });
+
+  it("leaves blank numbers empty instead of zero", () => {
+    expect(parseSupply({ ...filled, processing: " " }).row?.processing).toBeNull();
+  });
+
+  it("refuses links that are not web pages, missing dates, and words in number boxes", () => {
+    const { row, errors } = parseSupply({ ...filled, source_url: "javascript:alert(1)", published_on: "", exports: "많음" });
+    expect(row).toBeNull();
+    expect(Object.keys(errors).sort()).toEqual(["exports", "published_on", "source_url"]);
+    expect(isWebUrl("http://example.com/a")).toBe(true);
+    expect(isWebUrl("data:text/html,hi")).toBe(false);
+  });
+
+  it("refuses a day that is not on the calendar", () => {
+    expect(parseSupply({ ...filled, published_on: "2026-02-30" }).errors.published_on).toBe("발표일을 입력하세요.");
+  });
+
+  it("needs at least one number", () => {
+    const blank = Object.fromEntries(Object.entries(filled).map(([k, v]) => [k, ["meeting", "published_on"].includes(k) ? v : ""])) as SupplyValues;
+    expect(parseSupply(blank).errors.production).toBe("숫자를 하나 이상 입력하세요.");
+  });
+});
