@@ -9,6 +9,7 @@ export type KamisRow = {
   item_name: string;
   variety_name: string;
   grade_name: string;
+  market_code: string;
   market_name: string;
   region_name: string | null;
   unit: string | null;
@@ -49,6 +50,7 @@ export function mapKamisItems(items: Raw[], kind: KamisKind): KamisRow[] {
       item_name: text(it.item_nm),
       variety_name: text(it.vrty_nm),
       grade_name: text(it.grd_nm),
+      market_code: text(it.mrkt_cd),
       market_name: text(it.mrkt_nm),
       region_name: text(it.sgg_nm) || null,
       unit: text(it.unit) || null,

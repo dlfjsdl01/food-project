@@ -85,6 +85,19 @@ create table public.at_market_days (
   primary key (trade_date, market_code)
 );
 
+-- One row per collected day. A day counts as complete once it was fetched
+-- after it ended in Korea; earlier fetches of the same day are partial.
+create view public.at_days with (security_invoker = true) as
+select
+  trade_date,
+  count(*) as markets,
+  sum(row_count) as row_count,
+  max(fetched_at) as fetched_at,
+  max(fetched_at) >= ((trade_date + 1)::timestamp at time zone 'Asia/Seoul') as complete
+from public.at_market_days
+group by trade_date;
+comment on view public.at_days is 'Markets fetched and garlic rows found per aT settlement day.';
+
 create view public.at_daily with (security_invoker = true) as
 with rows as (
   select
@@ -122,6 +135,8 @@ create table public.kamis_prices (
   item_name text not null,
   variety_name text not null,
   grade_name text not null,
+  -- retail chains share a name across cities (C-유통 in 서울 and 대전), so the code is the key
+  market_code text not null,
   market_name text not null,
   region_name text,
   unit text,
@@ -129,7 +144,7 @@ create table public.kamis_prices (
   price numeric not null,
   -- the source's own per-unit conversion (exmn_dd_cnvs_prc)
   converted_price numeric,
-  primary key (survey_date, kind, item_code, variety_name, grade_name, market_name)
+  primary key (survey_date, kind, item_code, variety_name, grade_name, market_code)
 );
 comment on table public.kamis_prices is 'KAMIS wholesale and retail survey prices per market, as published.';
 create index kamis_prices_date_idx on public.kamis_prices (survey_date desc);
@@ -354,13 +369,13 @@ $$;
 
 -- Sum per-country rows against the totals for one month.
 create function public.customs_month_check(p_ym text)
-returns table (hs_code text, total_weight numeric, total_value numeric, country_weight numeric, country_value numeric)
+returns table (hs_code text, total_weight numeric, total_value numeric, country_weight numeric, country_value numeric, country_rows int)
 language sql
 stable
 set search_path = ''
 as $$
   select t.hs_code, t.weight_kg, t.value_usd,
-         coalesce(sum(i.weight_kg), 0), coalesce(sum(i.value_usd), 0)
+         coalesce(sum(i.weight_kg), 0), coalesce(sum(i.value_usd), 0), count(i.country_code)::int
     from public.customs_totals t
     left join public.customs_imports i on i.ym = t.ym and i.hs_code = t.hs_code
    where t.ym = p_ym
@@ -465,7 +480,7 @@ revoke all on all functions in schema public from anon, authenticated, public;
 -- Company members read every collected source.
 grant select on
   public.china_articles, public.china_grade_prices,
-  public.at_trades, public.at_market_days, public.at_daily,
+  public.at_trades, public.at_market_days, public.at_days, public.at_daily,
   public.kamis_prices, public.kamis_daily,
   public.customs_imports, public.customs_totals, public.customs_months,
   public.fx_rates, public.fx_monthly,

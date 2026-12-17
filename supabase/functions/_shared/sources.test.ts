@@ -61,7 +61,7 @@ describe("KAMIS rows", () => {
       [
         {
           exmn_ymd: "20261210", item_cd: "258", item_nm: "깐마늘(국산)", vrty_nm: "깐마늘(대서)",
-          grd_nm: "상품", mrkt_nm: "가락도매", sgg_nm: "서울", unit: "kg", unit_sz: "20",
+          grd_nm: "상품", mrkt_cd: "0110211", mrkt_nm: "가락도매", sgg_nm: "서울", unit: "kg", unit_sz: "20",
           exmn_dd_prc: "180000", exmn_dd_cnvs_prc: "9000",
         },
       ],
@@ -70,10 +70,20 @@ describe("KAMIS rows", () => {
     expect(rows).toEqual([
       {
         survey_date: "2026-12-10", kind: "wholesale", item_code: "258", item_name: "깐마늘(국산)",
-        variety_name: "깐마늘(대서)", grade_name: "상품", market_name: "가락도매", region_name: "서울",
+        variety_name: "깐마늘(대서)", grade_name: "상품", market_code: "0110211", market_name: "가락도매", region_name: "서울",
         unit: "kg", unit_size: 20, price: 180000, converted_price: 9000,
       },
     ]);
+  });
+
+  it("tells apart retail chains that share a name across cities by their market code", () => {
+    const shop = (mrkt_cd: string, sgg_nm: string) => ({
+      exmn_ymd: "20261207", item_cd: "258", item_nm: "깐마늘(국산)", vrty_nm: "깐마늘(국산)", grd_nm: "상품",
+      mrkt_cd, mrkt_nm: "C-유통", sgg_nm, unit: "kg", unit_sz: "1", exmn_dd_prc: "12900",
+    });
+    const rows = mapKamisItems([shop("0110403", "서울"), shop("0250401", "대전")], "retail");
+    const key = (r: (typeof rows)[number]) => [r.survey_date, r.kind, r.item_code, r.variety_name, r.grade_name, r.market_code].join("|");
+    expect(new Set(rows.map(key)).size).toBe(2);
   });
 });
 

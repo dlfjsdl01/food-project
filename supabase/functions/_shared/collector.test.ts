@@ -9,6 +9,7 @@ import {
   type MonthCheck,
   type NewJob,
   type Store,
+  addsUp,
   plan,
   runTick,
 } from "./collector.ts";
@@ -125,6 +126,7 @@ class FakeStore implements Store {
           total_value: t.value_usd,
           country_weight: rows.reduce((s, r) => s + r.weight_kg, 0),
           country_value: rows.reduce((s, r) => s + r.value_usd, 0),
+          country_rows: rows.length,
         };
       });
   }
@@ -366,6 +368,38 @@ describe("customs months", () => {
     // China first (6 codes), then the other 248 countries × 6 codes
     expect(countryCalls.slice(0, 6).every((c) => c.url.searchParams.get("cntyCd") === "CN")).toBe(true);
     expect(countryCalls.length).toBe(6 + 248 * 6);
+  });
+
+  it("confirms a month whose country rows miss the total only by the source's rounding", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
+    // last month's exporters are known, so only they are asked
+    for (const c of ["CN", "TH", "VN"]) store.imports.set(`2026-10|0703209000|${c}`, { ym: "2026-10", hs_code: "0703209000", country_code: c, country_name: c, weight_kg: 1, value_usd: 1 });
+    await seedOnly(store, [{ job_key: "customs:2026-11:2026-11", source: "customs", lane: "datagokr", params: { from: "2026-11", to: "2026-11", scope: "known" }, priority: 20, sort_key: "2026-11" }]);
+    // the 2026-11 figures as 관세청 published them: the countries add up to 68,011 kg against 68,010 kg
+    const rows: Record<string, { w: number; v: number }> = { CN: { w: 68008, v: 64354 }, TH: { w: 1, v: 1 }, VN: { w: 2, v: 19 } };
+    const http = fakeHttp(clock, [
+      (u) =>
+        u.pathname.endsWith("/Itemtrade/getItemtradeList")
+          ? { status: 200, text: customsXml(u.searchParams.get("hsSgn") === "0703209000" ? [{ ym: "2026-11", hs: "0703209000", w: 68010, v: 64374 }] : []) }
+          : undefined,
+      (u) => {
+        if (!u.pathname.endsWith("/nitemtrade/getNitemtradeList")) return undefined;
+        const c = u.searchParams.get("cntyCd")!;
+        const hs = u.searchParams.get("hsSgn");
+        return { status: 200, text: customsXml(hs === "0703209000" && rows[c] ? [{ ym: "2026-11", hs, cn: c, w: rows[c].w, v: rows[c].v }] : []) };
+      },
+    ]);
+    for (let i = 0; i < 10 && store.jobs.get("customs:2026-11:2026-11")!.status !== "done"; i++) {
+      await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
+      clock.t += 120_000;
+    }
+    expect(store.months.get("2026-11")).toEqual({ confirmed: true, note: null });
+    // no sweep of every country
+    expect(http.calls.filter((c) => c.url.pathname.endsWith("/nitemtrade/getNitemtradeList"))).toHaveLength(3 * 6);
+    // a missing exporter is still a gap: 100 kg short
+    expect(addsUp({ hs_code: "0703209000", total_weight: 68110, total_value: 64374, country_weight: 68011, country_value: 64374, country_rows: 3 })).toBe(false);
   });
 
   it("leaves a month unconfirmed while the all-country total is not out yet", async () => {

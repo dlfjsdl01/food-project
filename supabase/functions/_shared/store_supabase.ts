@@ -69,7 +69,7 @@ export function supabaseStore(db: SupabaseClient): Store {
       check(await db.rpc("replace_at_market_day", { p_date: date, p_market: market, p_rows: rows }), "replace_at_market_day");
     },
     async upsertKamis(rows) {
-      await upsert("kamis_prices", rows, "survey_date,kind,item_code,variety_name,grade_name,market_name");
+      await upsert("kamis_prices", rows, "survey_date,kind,item_code,variety_name,grade_name,market_code");
     },
     async upsertFx(rows) {
       await upsert("fx_rates", rows, "rate_date,currency");
@@ -94,6 +94,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         total_value: Number(r.total_value),
         country_weight: Number(r.country_weight),
         country_value: Number(r.country_value),
+        country_rows: Number(r.country_rows),
       }));
     },
     async setCustomsMonth(ym, confirmed, note) {
