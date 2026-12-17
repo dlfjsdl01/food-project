@@ -1,67 +1,78 @@
-import Image from "next/image";
-import { ArrowUpRightIcon, TriangleIcon } from "lucide-react";
+import { CalendarIcon } from "lucide-react";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 
+import { ChinaTable } from "@/components/dashboard/china-table";
+import { DashboardHeader } from "@/components/dashboard/dashboard-header";
+import { DomesticTabs } from "@/components/dashboard/domestic-tabs";
+import { ImportsTable } from "@/components/dashboard/imports-table";
+import { FreshnessLine, KpiGrid, LateAlert, SectionHead, SupplyCard } from "@/components/dashboard/overview";
+import { TrendCharts } from "@/components/dashboard/trend-charts";
+import type { DashboardQuery } from "@/components/dashboard/use-dashboard-url";
 import { buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { ymd } from "@/lib/dashboard/format";
+import { loadDashboard } from "@/lib/dashboard/load";
+import { CMP, buildDashboard, pickCmp } from "@/lib/dashboard/model";
+import { createClient } from "@/lib/supabase/server";
+import { RECORD_START } from "@/supabase/functions/_shared/catalog.ts";
 
-export default function Home() {
+const first = (v: string | string[] | undefined) => (typeof v === "string" && v ? v : undefined);
+
+export default async function MorningPage({ searchParams }: PageProps<"/">) {
+  const sp = await searchParams;
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getClaims();
+  if (!auth?.claims) redirect("/login");
+
+  const cmp = pickCmp(first(sp.cmp));
+  const query: DashboardQuery = { date: first(sp.date), cmp: cmp === "d1" ? undefined : cmp, ym: first(sp.ym), country: first(sp.country) };
+  const input = await loadDashboard(supabase, { date: query.date, cmp, ym: query.ym ?? null, country: query.country ?? null });
+  const view = buildDashboard(input);
+  const header = CMP[view.cmp].header;
+  const backHref = query.cmp ? `/?cmp=${query.cmp}` : "/";
+
   return (
-    <main className="flex flex-1 flex-col items-center justify-center px-6 py-24">
-      <div className="flex w-full max-w-xl flex-col gap-10">
-        <Image
-          className="h-5 w-[100px] dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col gap-4">
-          <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance">
-            To get started, edit the{" "}
-            <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.9em]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="text-lg text-muted-foreground">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <a
-            className={buttonVariants({ size: "lg" })}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <TriangleIcon data-icon="inline-start" />
-            Deploy Now
-          </a>
-          <a
-            className={buttonVariants({ size: "lg", variant: "outline" })}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-            <ArrowUpRightIcon data-icon="inline-end" />
-          </a>
-        </div>
-      </div>
+    <main className="mx-auto w-full max-w-[1120px] px-3 py-4 text-sm sm:px-6">
+      <DashboardHeader greeting={view.greeting} date={view.date} latest={view.latest} cmp={view.cmp} query={query} />
+      {view.beforeRecord ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CalendarIcon />
+            </EmptyMedia>
+            <EmptyTitle>{ymd(view.date)}의 기록은 없습니다</EmptyTitle>
+            <EmptyDescription>
+              이 시스템은 {ymd(RECORD_START)}부터의 자료를 모아 두었습니다. 그 이후 날짜를 고르면 그날의 시세와 수입 통계를 볼 수 있습니다.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Link href={backHref} className={buttonVariants({ variant: "outline" })}>
+              가장 최근 날짜로 돌아가기
+            </Link>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <>
+          <LateAlert alerts={view.alerts} />
+          <FreshnessLine items={view.freshness} />
+          <section className="mb-7">
+            <KpiGrid kpis={view.kpis} />
+          </section>
+          <ChinaTable regions={view.china} cmpHeader={header} />
+          <DomesticTabs at={view.at} kamis={view.kamis} cmpHeader={header} />
+          <TrendCharts charts={view.charts} end={view.date} />
+          <ImportsTable imports={view.imports} query={query} />
+          <section className="mb-7">
+            <SectionHead title="중국 마늘 수급" description="중국 농업농촌부 마늘 수급표 · 발표될 때마다 입력한 값">
+              <Link href="/supply" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                새 발표 입력
+              </Link>
+            </SectionHead>
+            <SupplyCard supply={view.supply} />
+          </section>
+        </>
+      )}
     </main>
   );
 }
