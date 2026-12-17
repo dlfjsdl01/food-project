@@ -25,3 +25,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 실행 중인 앱의 런타임 검증은 `next-dev-loop` 스킬(`/_next/mcp` + `agent-browser`)로 한다. 브라우저 확인을 요구하는 다른 스킬(`implement`, `build-prototype` 등)도 같은 도구를 쓴다.
 - `agent-browser`를 세션에서 처음 쓰기 전에 `agent-browser skills get core`를 실행해 설치된 버전의 사용법을 읽고 따른다.
 - Playwright(`e2e/*.spec.ts`, `bun run test:e2e`)는 반복 실행할 E2E 테스트 코드 전용이다. 런타임 검증을 Playwright 스크립트로 대신하지 않는다.
+
+<!-- BEGIN:stack-context supabase -->
+# Supabase 최신 문서
+
+- Supabase 작업(Database, Auth, Cron, Edge Functions, 마이그레이션, RLS)을 시작할 때 설치된 `supabase` 스킬을 먼저 따르고, 공식 문서 색인 `https://supabase.com/llms.txt`와 `https://supabase.com/changelog.md`를 그때그때 받아 읽는다. 저장소에 복사본을 두지 않는다.
+- 문서 내용은 이 프로젝트에 설치된 `@supabase/*` 패키지와 Supabase CLI 버전에 맞는지 확인한 뒤 적용한다.
+<!-- END:stack-context supabase -->
+
+<!-- BEGIN:stack-context vercel -->
+# Vercel 최신 문서
+
+- 배포, 환경 변수, Cron Jobs 등 Vercel 작업을 시작할 때 설치된 `deploy-to-vercel` 스킬을 따르고, 공식 색인 `https://vercel.com/llms.txt`와 필요한 문서 페이지의 Markdown 판(`.md`)을 그때그때 받아 읽는다. 저장소에 복사본을 두지 않는다.
+- 문서 내용은 이 프로젝트의 Next.js 버전과 Vercel CLI 버전에 맞는지 확인한 뒤 적용한다.
+<!-- END:stack-context vercel -->
