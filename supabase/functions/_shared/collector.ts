@@ -56,7 +56,18 @@ export type GradeRow = {
 export type FxRow = { rate_date: string; currency: Currency; krw: number };
 export type CustomsTotalRow = { ym: string; hs_code: string; weight_kg: number; value_usd: number };
 export type CustomsImportRow = CustomsTotalRow & { country_code: string; country_name: string };
-export type MonthCheck = { hs_code: string; total_weight: number; total_value: number; country_weight: number; country_value: number };
+export type MonthCheck = { hs_code: string; total_weight: number; total_value: number; country_weight: number; country_value: number; country_rows: number };
+
+/**
+ * Whether the per-country rows add up to the all-country total. 관세청 rounds
+ * every figure to whole kg and dollars, so the sum may miss the total by up to
+ * half a unit per row (2026-11: China 68,008 + Thailand 1 + Vietnam 2 kg
+ * against a 68,010 kg total); a missing exporter shows as a larger gap.
+ */
+export function addsUp(c: MonthCheck): boolean {
+  const slack = 0.5 * (c.country_rows + 1);
+  return Math.abs(c.total_weight - c.country_weight) <= slack && Math.abs(c.total_value - c.country_value) <= slack;
+}
 
 export interface Store {
   /** Insert jobs. With `refresh`, a job that already exists and is not running is reset to run now. */
@@ -511,7 +522,7 @@ const HANDLERS: Record<Source, Handler> = {
         const check = await ctx.store.customsCheck(ym);
         if (!check.length) continue;
         checked.push(ym);
-        const off = check.filter((c) => Math.abs(c.total_weight - c.country_weight) >= 1 || Math.abs(c.total_value - c.country_value) >= 1);
+        const off = check.filter((c) => !addsUp(c));
         if (off.length) short.push(`${ym}: ${off.map((c) => `${c.hs_code} ${c.country_weight}/${c.total_weight}kg`).join(", ")}`);
       }
       if (short.length && p.scope === "known") {
