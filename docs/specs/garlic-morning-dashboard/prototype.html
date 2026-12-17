@@ -1,0 +1,949 @@
+<!--
+  prototype shell: the review chrome every prototype starts from.
+
+  Keep this comment in the prototype you grow from here: it is the contract,
+  and later turns work from that file rather than from this one.
+
+  Contract (extend product screens; keep the review shell):
+  - Product:  .sh-stage contains only end-user product UI. Keep review notes,
+               rationale, instructions, and approval controls in conversation.
+  - Screens:  <section data-screen="slug" data-title="Label"> inside .sh-stage.
+               The selector, arrow keys, and #hash routing build themselves.
+               Use one option per product destination or distinct surface,
+               named by its product role. Keep baselines, variants, comparison
+               labels, steps, indexes, and progress out of names and states.
+               Links may use href="#slug".
+  - States:   "Default" is automatic. A screen declares only representative
+               presets in data-states="Empty,Error". Use natural, screen-specific
+               names. Reserve presets for important multi-step results, forced
+               data or errors, or materially different structure; keep one-click
+               and transient states as interactions. Use data-when="Empty" on
+               preset-only elements. Call prototypeShell.setState("Name") on
+               entry and setState("Default") on exit, including when repeated
+               actions cross a preset condition.
+  - Viewport: "vp (m)" cycles full / 390 / 768. The 390 preset is a
+               fixed-height, internally scrolling phone frame. Start a
+               mobile-first prototype by adding class="sh-vp-390" to <body>
+               (or a bootstrap classList.add before the chrome script runs).
+  - Pinning:  keep in-frame bars (tab bars, CTAs) inside the phone with
+               position: sticky; position: fixed pins to the browser window.
+  - Tokens:   replace the project-tokens block with project tokens copied
+               verbatim. Map differing names to --background, --foreground, and
+               --font afterwards; replace network fonts with a system stack and
+               note that substitution. Without a design system, keep this
+               palette as the finished style. When the project ships dark
+               tokens, copy them under .sh-theme-dark, which the shell sets
+               on both the root element and body, so :root.sh-theme-dark and
+               body.sh-theme-dark work too. A .dark class or a
+               prefers-color-scheme media query copied verbatim would follow
+               the reviewer's system instead of the toggle.
+  - Theme:    the light / dark switch (t) changes the product surface only.
+               It appears only when a .sh-theme-dark rule declares dark tokens,
+               so a prototype without them carries no theme control. Prototypes
+               always load light; the review bar keeps its own dark styling in
+               both themes so it still reads as chrome.
+  - Placeholders: .wf-pic stands in for pictures the prototype has no real
+               files for. Use real text everywhere text belongs.
+
+  - Chrome:   Keep exactly the screen selector, selected-screen state selector,
+               viewport cycle, and theme toggle.
+
+  Self-contained by design: no build, no framework, no network.
+-->
+<meta charset="utf-8">
+<title>마늘 모니터링 시스템 프로토타입</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* ── project tokens: copied verbatim from app/globals.css (:root and .dark) ── */
+  :root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --radius: 0.625rem;
+    /* mapping: Inter (network font) replaced by a system stack */
+    --font: Inter, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+    /* new tokens (no project equivalent): Korean market convention, up = red, down = blue */
+    --price-up: oklch(0.577 0.245 27.325);
+    --price-down: oklch(0.546 0.245 262.881);
+  }
+  :root.sh-theme-dark, body.sh-theme-dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --price-up: oklch(0.704 0.191 22.216);
+    --price-down: oklch(0.707 0.165 254.624);
+  }
+  .sh-theme-dark .sh-stage { color-scheme: dark }
+
+  /* ── review chrome (sh-*): keep; extend product styles elsewhere ── */
+  * { box-sizing: border-box }
+  body {
+    margin: 0; padding: 0 0 40px;
+    background: var(--background, #f6f6f6); color: var(--foreground, #3a3a3a);
+    font-family: var(--font, system-ui, sans-serif);
+  }
+  .sh-bar {
+    position: sticky; top: 0; z-index: 999;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    padding: 8px 12px; background: #191a1c; color: #d7d7d7;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .sh-bar b, .sh-control-label { color: #8a8f98; font-weight: 500 }
+  .sh-control { display: inline-flex; gap: 5px; align-items: center }
+  .sh-bar button {
+    border: 1px solid #3a3d42; background: none; color: inherit;
+    font: inherit; padding: 2px 9px; border-radius: 99px; cursor: pointer;
+  }
+  .sh-bar select {
+    width: 170px; border: 1px solid #3a3d42; background: #232428; color: inherit;
+    font: inherit; padding: 3px 28px 3px 9px; border-radius: 7px; cursor: pointer;
+    color-scheme: dark;
+  }
+  #sh-screen { width: 190px }
+  .sh-bar button.on { background: #d7d7d7; color: #191a1c; border-color: #d7d7d7 }
+  .sh-theme { display: inline-flex; border: 1px solid #3a3d42; border-radius: 99px; overflow: hidden }
+  .sh-theme button { border: 0; border-radius: 0; padding: 2px 10px }
+  .sh-spacer { flex: 1 }
+  .sh-stage { max-width: 960px; margin: 0 auto; padding: 12px 16px 0 }
+  [hidden] { display: none !important }
+
+  /* viewport presets */
+  .sh-vp-390 .sh-stage {
+    max-width: 390px; background: var(--background, #f6f6f6);
+    border: 10px solid #191a1c; border-radius: 28px;
+    padding: 16px 12px; height: min(844px, calc(100dvh - 52px));
+    overflow-y: auto; margin-top: 12px;
+  }
+  .sh-vp-768 .sh-stage {
+    max-width: 768px; border: 1px solid #c4c4c4; border-radius: 12px;
+    padding: 16px; margin-top: 12px;
+  }
+
+  /* placeholders */
+  .wf-pic  { border-radius: 4px; background:
+             repeating-linear-gradient(45deg, #e9e9e9, #e9e9e9 6px, #f2f2f2 6px, #f2f2f2 12px) }
+  .sh-theme-dark .wf-pic { background: repeating-linear-gradient(45deg,
+             color-mix(in srgb, var(--foreground) 16%, transparent) 0 6px,
+             color-mix(in srgb, var(--foreground) 8%, transparent) 6px 12px) }
+
+  /* ── product styles (app-*) ── */
+  .sh-stage { max-width: 1120px; font-size: 14px; line-height: 1.5 }
+  .app-header { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; padding: 8px 0 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px }
+  .app-brand { display: flex; flex-direction: column; gap: 2px }
+  .app-brand h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em }
+  .app-brand p { margin: 0; color: var(--muted-foreground); font-size: 13px }
+  .app-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+  .app-nav { display: flex; gap: 4px; align-items: center }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: calc(var(--radius) * 0.8); border: 1px solid var(--border); background: var(--background); color: var(--foreground); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none; white-space: nowrap }
+  .btn:hover { background: var(--accent) }
+  .btn-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary) }
+  .btn-primary:hover { background: color-mix(in oklch, var(--primary) 88%, var(--background)) }
+  .btn-ghost { border-color: transparent; background: transparent }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 12px }
+  .btn:focus-visible, .input:focus-visible, .seg button:focus-visible, .tab:focus-visible, .row-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+
+  .input, .select { height: 34px; padding: 0 10px; border-radius: calc(var(--radius) * 0.8); border: 1px solid var(--input); background: var(--background); color: var(--foreground); font: inherit; font-size: 13px }
+  .select { padding-right: 28px }
+  .field { display: flex; flex-direction: column; gap: 6px }
+  .field label { font-size: 13px; font-weight: 500 }
+  .field .hint { font-size: 12px; color: var(--muted-foreground) }
+  .field-row { display: flex; align-items: center; gap: 6px }
+  .field-row .unit { color: var(--muted-foreground); font-size: 12px; white-space: nowrap }
+
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius); background: var(--muted) }
+  .seg button { height: 28px; padding: 0 10px; border: 0; border-radius: calc(var(--radius) * 0.6); background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap }
+  .seg button[aria-pressed="true"] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px oklch(0 0 0 / 8%) }
+
+  .alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); margin-bottom: 16px; font-size: 13px }
+  .alert strong { display: block; font-weight: 600; margin-bottom: 2px }
+  .alert-warn { border-color: color-mix(in oklch, var(--destructive) 35%, var(--border)) }
+  .alert-warn .alert-icon { color: var(--destructive) }
+  .alert-icon { flex: none; width: 18px; height: 18px; margin-top: 1px }
+  .alert p { margin: 0; color: var(--muted-foreground) }
+
+  .freshness { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 20px; padding: 0; list-style: none; font-size: 12px; color: var(--muted-foreground) }
+  .freshness li { display: inline-flex; gap: 6px; align-items: center }
+  .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--chart-2) }
+  .dot.late { background: var(--destructive) }
+
+  .section { margin-bottom: 28px }
+  .section-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 12px }
+  .section-head h2 { margin: 0; font-size: 16px; font-weight: 600 }
+  .section-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground) }
+
+  .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--card-foreground) }
+  .card-pad { padding: 16px }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px }
+  .kpi { padding: 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+  .kpi-label { font-size: 12px; color: var(--muted-foreground); line-height: 1.35 }
+  .kpi-value { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap }
+  .kpi-value small { font-size: 12px; font-weight: 500; color: var(--muted-foreground); margin-left: 2px }
+  .kpi-sub { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums }
+  .kpi-foot { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: baseline; font-size: 12px }
+  .asof { font-size: 11px; color: var(--muted-foreground); white-space: nowrap }
+  .asof.late { color: var(--destructive); font-weight: 500 }
+
+  .chg { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap }
+  .chg.up { color: var(--price-up) }
+  .chg.down { color: var(--price-down) }
+  .chg.flat { color: var(--muted-foreground) }
+
+  .table-wrap { overflow-x: auto }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+  th { text-align: left; font-weight: 500; color: var(--muted-foreground); font-size: 12px; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--card) }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap }
+  tbody tr:last-child td { border-bottom: 0 }
+  td.num, th.num { text-align: right }
+  .cn { color: var(--muted-foreground); font-size: 12px; margin-left: 4px }
+  tr.total td { font-weight: 600; background: var(--muted) }
+  tr.detail > td { background: var(--muted); padding: 0 }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; padding: 12px }
+  .detail-item { background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.8); padding: 8px 10px; font-size: 12px; white-space: normal }
+  .detail-item b { display: block; font-size: 13px; font-weight: 600; margin: 2px 0 }
+  .row-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left }
+  .chev { width: 14px; height: 14px; transition: transform .15s; color: var(--muted-foreground) }
+  [aria-expanded="true"] .chev { transform: rotate(90deg) }
+  .muted { color: var(--muted-foreground) }
+  .badge { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 500; background: var(--secondary); color: var(--secondary-foreground); white-space: nowrap }
+  .badge-outline { background: transparent; border: 1px solid var(--border); color: var(--muted-foreground) }
+  .badge-warn { background: color-mix(in oklch, var(--destructive) 12%, transparent); color: var(--destructive) }
+
+  .spark { display: block }
+  .spark polyline { fill: none; stroke: var(--foreground); stroke-width: 1.5 }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); padding: 0 8px }
+  .tab { height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted-foreground); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: -1px; white-space: nowrap }
+  .tab[aria-selected="true"] { color: var(--foreground); border-bottom-color: var(--foreground) }
+  .card-note { padding: 10px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground) }
+
+  .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px }
+  .chart { padding: 14px 14px 10px }
+  .chart h3 { margin: 0; font-size: 13px; font-weight: 600 }
+  .chart .chart-meta { font-size: 12px; color: var(--muted-foreground); margin: 2px 0 8px; display: flex; justify-content: space-between; gap: 8px }
+  .chart svg { width: 100%; height: 140px; display: block }
+  .chart .axis { stroke: var(--border) }
+  .chart .axis-label { fill: var(--muted-foreground); font-size: 10px }
+  .chart .line { fill: none; stroke: var(--foreground); stroke-width: 1.75 }
+  .chart .line-prev { fill: none; stroke: var(--chart-2); stroke-width: 1.25; stroke-dasharray: 4 3 }
+  .chart .marker { fill: var(--foreground) }
+  .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted-foreground); margin-top: 6px }
+  .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--foreground); vertical-align: middle; margin-right: 4px }
+  .legend i.prev { border-top: 2px dashed var(--chart-2) }
+
+  .supply { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 }
+  .supply > div { padding: 14px 16px; border-right: 1px solid var(--border) }
+  .supply > div:last-child { border-right: 0 }
+  .supply .kpi-value { font-size: 18px }
+  .card-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border) }
+  .card-head h3 { margin: 0; font-size: 14px; font-weight: 600 }
+
+  .empty { text-align: center; padding: 56px 16px }
+  .empty h2 { margin: 12px 0 4px; font-size: 16px }
+  .empty p { margin: 0 auto 16px; max-width: 420px; color: var(--muted-foreground); font-size: 13px }
+  .empty-icon { width: 40px; height: 40px; border-radius: 99px; background: var(--muted); display: inline-flex; align-items: center; justify-content: center; color: var(--muted-foreground) }
+
+  /* login */
+  .login-wrap { min-height: 72vh; display: flex; align-items: center; justify-content: center; padding: 24px 0 }
+  .login { width: 100%; max-width: 380px; padding: 28px }
+  .login h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600 }
+  .login > p { margin: 0 0 20px; font-size: 13px; color: var(--muted-foreground) }
+  .stack { display: flex; flex-direction: column; gap: 14px }
+  .err { color: var(--destructive); font-size: 12px }
+  .login .foot { margin-top: 18px; font-size: 12px; color: var(--muted-foreground); text-align: center }
+
+  /* entry */
+  .entry-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start }
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; padding: 16px }
+  .form-grid .full { grid-column: 1 / -1 }
+  .form-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border) }
+  .back { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted-foreground); text-decoration: none; margin-bottom: 8px }
+  .back:hover { color: var(--foreground) }
+  .toast { position: sticky; bottom: 16px; margin: 16px auto 0; width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: var(--radius); background: var(--primary); color: var(--primary-foreground); font-size: 13px; box-shadow: 0 6px 20px oklch(0 0 0 / 18%) }
+  .hist-item { display: flex; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px }
+  .hist-item:last-child { border-bottom: 0 }
+  .hist-item a { color: var(--muted-foreground); font-size: 12px }
+
+  /* responsive (real viewport and simulated presets) */
+  @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) } .supply { grid-template-columns: repeat(3, minmax(0, 1fr)) } .supply > div:nth-child(3) { border-right: 0 } .supply > div:nth-child(n+4) { border-top: 1px solid var(--border) } }
+  @media (max-width: 760px) { .charts, .entry-grid { grid-template-columns: 1fr } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  .sh-vp-768 .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .sh-vp-768 .charts { grid-template-columns: 1fr }
+  .sh-vp-768 .supply { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .sh-vp-768 .supply > div:nth-child(3) { border-right: 0 }
+  .sh-vp-768 .supply > div:nth-child(n+4) { border-top: 1px solid var(--border) }
+  .sh-vp-768 .entry-grid { grid-template-columns: 1fr }
+  .sh-vp-390 .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+  .sh-vp-390 .kpi { padding: 12px }
+  .sh-vp-390 .kpi-value { font-size: 17px }
+  .sh-vp-390 .charts, .sh-vp-390 .entry-grid { grid-template-columns: 1fr }
+  .sh-vp-390 .supply { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .sh-vp-390 .supply > div { border-right: 0; border-top: 1px solid var(--border) }
+  .sh-vp-390 .supply > div:nth-child(-n+2) { border-top: 0 }
+  .sh-vp-390 .supply > div:nth-child(odd) { border-right: 1px solid var(--border) }
+  .sh-vp-390 .form-grid { grid-template-columns: 1fr }
+  .sh-vp-390 .app-controls { width: 100% }
+  .sh-vp-390 .app-controls .input { flex: 1 }
+  .sh-vp-390 .seg { width: 100% }
+  .sh-vp-390 .seg button { flex: 1 }
+  .sh-vp-390 .tabs { overflow-x: auto }
+  .sh-vp-390 .app-nav .label-long { display: none }
+  .sh-vp-390 .col-cny, .sh-vp-390 .col-spark { display: none }
+  .sh-vp-390 td, .sh-vp-390 th { padding: 10px 7px }
+  .sh-vp-390 .row-toggle .cn { display: none }
+  @media (max-width: 480px) { .col-cny, .col-spark, .app-nav .label-long { display: none } }
+</style>
+
+<header class="sh-bar">
+  <b>proto</b>
+  <label class="sh-control"><span class="sh-control-label">screen</span><select id="sh-screen"></select></label>
+  <span class="sh-spacer"></span>
+  <label class="sh-control"><span class="sh-control-label">state</span><select id="sh-state"></select></label>
+  <button id="sh-vp">vp: full (m)</button>
+  <div class="sh-theme" id="sh-theme" role="group" aria-label="theme (t)" hidden>
+    <button data-theme="light">light</button><button data-theme="dark">dark</button>
+  </div>
+</header>
+
+<main class="sh-stage">
+
+  <!-- ═════════ 아침 화면 ═════════ -->
+  <section data-screen="dashboard" data-title="아침 화면" data-states="일부 자료 늦음,기록 이전 날짜">
+    <header class="app-header" data-component="new:AppHeader">
+      <div class="app-brand">
+        <h1>마늘 모니터링 시스템</h1>
+        <p id="d-greeting">2026년 12월 18일 (금) 아침 · 12월 17일까지의 자료</p>
+      </div>
+      <div class="app-controls">
+        <input class="input" type="date" id="d-date" value="2026-12-17" min="2020-01-01" max="2026-12-17" aria-label="기준일" data-component="DatePicker">
+        <div class="seg" role="group" aria-label="비교 기준" data-component="ToggleGroup" id="d-compare">
+          <button aria-pressed="true" data-cmp="d1">전일 대비</button>
+          <button aria-pressed="false" data-cmp="w1">전주 대비</button>
+          <button aria-pressed="false" data-cmp="y1">전년 같은 날</button>
+        </div>
+        <nav class="app-nav">
+          <a class="btn btn-ghost btn-sm" href="#supply-entry" data-component="Button"><span class="label-long">중국 </span>수급표 입력</a>
+          <a class="btn btn-ghost btn-sm" href="#login" data-component="Button">로그아웃</a>
+        </nav>
+      </div>
+    </header>
+
+    <div data-when="일부 자료 늦음" class="alert alert-warn" role="status" data-component="Alert">
+      <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+      <div>
+        <strong>일부 자료가 아직 들어오지 않았습니다</strong>
+        <p>大蒜网에 펑현(丰县)과 화이양(淮阳)의 12월 17일 시세가 올라오지 않아, 마지막으로 받은 12월 15일 값을 보여 드립니다. KAMIS는 12월 17일 공시가 늦어 12월 16일 값입니다.</p>
+      </div>
+    </div>
+
+    <div data-when="기록 이전 날짜" class="card empty" data-component="Empty">
+      <div class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
+      <h2 id="d-empty-title">2023년 6월 3일의 기록은 없습니다</h2>
+      <p>이 시스템은 2024년 1월 1일부터의 자료를 모아 두었습니다. 그 이후 날짜를 고르면 그날의 시세와 수입 통계를 볼 수 있습니다.</p>
+      <button class="btn" id="d-reset" data-component="Button">가장 최근 날짜로 돌아가기</button>
+    </div>
+
+    <div id="d-body">
+      <ul class="freshness" aria-label="자료 기준일" id="d-fresh"></ul>
+
+      <!-- 한눈에 -->
+      <div class="section">
+        <div class="kpis" id="d-kpis"></div>
+      </div>
+
+      <!-- 중국 산지 시세 -->
+      <div class="section">
+        <div class="section-head">
+          <div>
+            <h2>중국 산지 시세</h2>
+            <p>大蒜网 산지별 일일 시세 · 원화는 그날 원/위안 환율로 환산 (1斤 = 0.5kg)</p>
+          </div>
+          <label class="field-row"><span class="unit">등급</span>
+            <select class="select" id="d-grade" data-component="Select">
+              <option value="ybhj">일반 혼급 (一般混级)</option>
+              <option value="mill">깐마늘용 원료 (米料)</option>
+              <option value="hhj">좋은 혼급 (好混级)</option>
+              <option value="zdhj">중대 혼급 (中大混级)</option>
+              <option value="ls">묵은 마늘 혼급 (老蒜混级)</option>
+            </select>
+          </label>
+        </div>
+        <div class="card table-wrap" data-component="Table">
+          <table>
+            <thead><tr><th>산지</th><th class="num col-cny">가격 (元/斤)</th><th class="num">원/kg</th><th class="num" id="d-cmp-h1">전일 대비</th><th class="col-spark">최근 30일</th><th>기준일</th></tr></thead>
+            <tbody id="d-china"></tbody>
+          </table>
+          <div class="card-note">산지 이름을 누르면 그 산지의 모든 등급 시세를 볼 수 있습니다.</div>
+        </div>
+      </div>
+
+      <!-- 국내 시세 -->
+      <div class="section">
+        <div class="section-head">
+          <div>
+            <h2>국내 시세</h2>
+            <p>전국 공영도매시장 정산 결과와 KAMIS 도·소매 조사 가격</p>
+          </div>
+        </div>
+        <div class="card" data-component="Tabs">
+          <div class="tabs" role="tablist">
+            <button class="tab" role="tab" aria-selected="true" data-tab="at">도매시장 정산 (aT)</button>
+            <button class="tab" role="tab" aria-selected="false" data-tab="kamis">도·소매 가격 (KAMIS)</button>
+          </div>
+          <div class="table-wrap" data-panel="at">
+            <table data-component="Table">
+              <thead><tr><th>품목</th><th>원산지</th><th class="num">거래량</th><th class="num">평균가 (원/kg)</th><th class="num">최저–최고</th><th class="num" id="d-cmp-h2">전일 대비</th><th>기준일</th></tr></thead>
+              <tbody id="d-at"></tbody>
+            </table>
+            <div class="card-note">평균가는 거래량으로 가중한 값입니다. 원산지는 경매 기록의 산지 정보로 나눴습니다.</div>
+          </div>
+          <div class="table-wrap" data-panel="kamis" hidden>
+            <table data-component="Table">
+              <thead><tr><th>품목·품종</th><th class="num">도매가</th><th class="num">소매가</th><th class="num" id="d-cmp-h3">도매 전일 대비</th><th>기준일</th></tr></thead>
+              <tbody id="d-kamis"></tbody>
+            </table>
+            <div class="card-note">KAMIS가 원래 단위로 공시한 값이고, 괄호 안은 kg당 값입니다.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 추이 -->
+      <div class="section">
+        <div class="section-head">
+          <div>
+            <h2>가격 추이</h2>
+            <p>점선은 1년 전 같은 기간입니다</p>
+          </div>
+          <div class="seg" role="group" aria-label="기간" data-component="ToggleGroup" id="d-period">
+            <button aria-pressed="false" data-p="90">3개월</button>
+            <button aria-pressed="true" data-p="365">1년</button>
+            <button aria-pressed="false" data-p="1080">3년</button>
+          </div>
+        </div>
+        <div class="charts" id="d-charts" data-component="new:PriceTrendChart"></div>
+      </div>
+
+      <!-- 수입 통계 -->
+      <div class="section">
+        <div class="section-head">
+          <div>
+            <h2>한국 마늘 수입</h2>
+            <p>관세청 수출입무역통계 · 매달 15일쯤 전달 자료가 확정됩니다 · 금액은 CIF 기준</p>
+          </div>
+          <div class="app-controls">
+            <select class="select" id="d-month" aria-label="수입 월" data-component="Select">
+              <option value="2026-11">2026년 11월</option>
+              <option value="2026-10">2026년 10월</option>
+              <option value="2026-09">2026년 9월</option>
+            </select>
+            <select class="select" id="d-country" aria-label="수출국" data-component="Select">
+              <option value="all">모든 수출국</option>
+              <option value="중국">중국</option>
+              <option value="베트남">베트남</option>
+              <option value="미국">미국</option>
+              <option value="스페인">스페인</option>
+              <option value="태국">태국</option>
+            </select>
+          </div>
+        </div>
+        <div class="card table-wrap" data-component="Table">
+          <table>
+            <thead><tr><th>수출국</th><th>품목</th><th class="num">수입량</th><th class="num">수입 금액</th><th class="num">단가 (달러/kg)</th><th class="num">단가 (원/kg)</th><th class="num">전년 같은 달 대비 수입량</th></tr></thead>
+            <tbody id="d-imports"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 중국 수급 -->
+      <div class="section">
+        <div class="section-head">
+          <div>
+            <h2>중국 마늘 수급</h2>
+            <p>중국 농업농촌부 마늘 수급표 · 발표될 때마다 입력한 값</p>
+          </div>
+          <a class="btn btn-sm" href="#supply-entry" data-component="Button">새 발표 입력</a>
+        </div>
+        <div class="card" data-component="Card">
+          <div class="card-head">
+            <h3>2026년 9월 회의 발표 <span class="badge badge-outline">2026년 전망</span></h3>
+            <span class="asof">발표 2026-09-22 · 입력 2026-10-10</span>
+          </div>
+          <div class="supply">
+            <div><div class="kpi-label">재배면적</div><div class="kpi-value">1,285<small>만 무</small></div><div class="kpi-sub">≈ 85.7만 ha</div></div>
+            <div><div class="kpi-label">생산량 (건조 마늘 기준)</div><div class="kpi-value">1,645<small>만 톤</small></div><div class="kpi-sub">단위 수확량 1.28톤/무</div></div>
+            <div><div class="kpi-label">연말 재고</div><div class="kpi-value">337<small>만 톤</small></div><div class="kpi-sub chg up">▲ 13.5% 전년 대비</div></div>
+            <div><div class="kpi-label">수출량</div><div class="kpi-value">338<small>만 톤</small></div><div class="kpi-sub">직전 발표보다 15만 톤 적음</div></div>
+            <div><div class="kpi-label">전국 도매 평균가 (8월)</div><div class="kpi-value">8.24<small>元/kg</small></div><div class="kpi-sub">≈ 1,618원/kg</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ 로그인 ═════════ -->
+  <section data-screen="login" data-title="로그인" data-states="로그인 실패">
+    <div class="login-wrap">
+      <div class="card login" data-component="Card">
+        <h1>마늘 모니터링 시스템</h1>
+        <p>회사 계정으로 로그인하세요.</p>
+        <form class="stack" id="login-form" novalidate>
+          <div class="field" data-component="Field">
+            <label for="l-email">이메일</label>
+            <input class="input" id="l-email" type="email" value="kim.sujin@garlic-trade.co.kr" autocomplete="username" data-component="Input">
+          </div>
+          <div class="field" data-component="Field">
+            <label for="l-pw">비밀번호</label>
+            <input class="input" id="l-pw" type="password" value="password-demo" autocomplete="current-password" data-component="Input">
+            <span class="err" data-when="로그인 실패">이메일 또는 비밀번호가 맞지 않습니다.</span>
+          </div>
+          <button class="btn btn-primary" type="submit" data-component="Button">로그인</button>
+        </form>
+        <p class="foot">계정은 대표가 만들어 드립니다. 비밀번호를 잊었다면 대표에게 재설정을 요청하세요.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ 중국 수급표 입력 ═════════ -->
+  <section data-screen="supply-entry" data-title="중국 수급표 입력">
+    <a class="back" href="#dashboard">‹ 아침 화면으로</a>
+    <div class="section-head">
+      <div>
+        <h2>중국 마늘 수급표 입력</h2>
+        <p>농업농촌부가 수급표를 새로 발표하면 표의 숫자를 그대로 옮겨 적습니다. 표가 이미지로 올라와서 자동으로 읽지 않습니다.</p>
+      </div>
+      <a class="btn btn-sm" href="#supply-entry" id="moa-link" data-component="Button">농업농촌부 발표 목록 열기 ↗</a>
+    </div>
+    <div class="entry-grid">
+      <form class="card" id="entry-form" data-component="Card">
+        <div class="card-head"><h3>새 발표</h3></div>
+        <div class="form-grid">
+          <div class="field" data-component="Field"><label for="e-round">발표 회의</label>
+            <select class="select" id="e-round" data-component="Select"><option>2026년 12월 회의</option><option>2026년 9월 회의</option></select></div>
+          <div class="field" data-component="Field"><label for="e-date">발표일</label>
+            <input class="input" id="e-date" type="date" value="2026-12-16" data-component="Input"></div>
+          <div class="field full" data-component="Field"><label for="e-url">원문 주소</label>
+            <input class="input" id="e-url" type="url" value="https://scs.moa.gov.cn/jcyj/202612/t20261216_6491022.htm" data-component="Input"></div>
+          <div class="field" data-component="Field"><label for="e-area">재배면적</label>
+            <div class="field-row"><input class="input" id="e-area" inputmode="decimal" value="1,285" style="flex:1" data-component="Input"><span class="unit">만 무</span></div></div>
+          <div class="field" data-component="Field"><label for="e-yield">단위 수확량</label>
+            <div class="field-row"><input class="input" id="e-yield" inputmode="decimal" value="1.28" style="flex:1" data-component="Input"><span class="unit">톤/무</span></div></div>
+          <div class="field" data-component="Field"><label for="e-prod">생산량</label>
+            <div class="field-row"><input class="input" id="e-prod" inputmode="decimal" value="1,645" style="flex:1" data-component="Input"><span class="unit">만 톤</span></div></div>
+          <div class="field" data-component="Field"><label for="e-export">수출량</label>
+            <div class="field-row"><input class="input" id="e-export" inputmode="decimal" value="341" style="flex:1" data-component="Input"><span class="unit">만 톤</span></div></div>
+          <div class="field" data-component="Field"><label for="e-open">연초 재고</label>
+            <div class="field-row"><input class="input" id="e-open" inputmode="decimal" value="297" style="flex:1" data-component="Input"><span class="unit">만 톤</span></div></div>
+          <div class="field" data-component="Field"><label for="e-close">연말 재고</label>
+            <div class="field-row"><input class="input" id="e-close" inputmode="decimal" value="332" style="flex:1" data-component="Input"><span class="unit">만 톤</span></div></div>
+          <div class="field" data-component="Field"><label for="e-proc">가공 소비량</label>
+            <div class="field-row"><input class="input" id="e-proc" inputmode="decimal" value="452" style="flex:1" data-component="Input"><span class="unit">만 톤</span></div></div>
+          <div class="field" data-component="Field"><label for="e-price">전국 도매 평균가</label>
+            <div class="field-row"><input class="input" id="e-price" inputmode="decimal" value="8.61" style="flex:1" data-component="Input"><span class="unit">元/kg (11월)</span></div>
+            <span class="hint">발표문에 나온 가장 최근 달의 값</span></div>
+        </div>
+        <div class="form-actions">
+          <a class="btn" href="#dashboard" data-component="Button">취소</a>
+          <button class="btn btn-primary" type="submit" data-component="Button">저장</button>
+        </div>
+      </form>
+      <div class="card" data-component="Card">
+        <div class="card-head"><h3>입력한 발표</h3></div>
+        <div id="hist">
+          <div class="hist-item"><span>2026년 9월 회의<br><span class="muted">발표 2026-09-22 · 생산량 1,645만 톤</span></span><a href="#supply-entry">원문</a></div>
+          <div class="hist-item"><span>2026년 6월 회의<br><span class="muted">발표 2026-06-23 · 생산량 1,645만 톤</span></span><a href="#supply-entry">원문</a></div>
+          <div class="hist-item"><span>2026년 3월 회의<br><span class="muted">발표 2026-03-30 · 생산량 1,599만 톤</span></span><a href="#supply-entry">원문</a></div>
+        </div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" hidden>2026년 12월 회의 수급표를 저장했습니다. 아침 화면에 바로 반영됩니다.</div>
+  </section>
+
+</main>
+
+<script>
+  const stage = document.querySelector('.sh-stage');
+  const screens = [...stage.querySelectorAll('[data-screen]')];
+  const screenSelect = document.getElementById('sh-screen');
+  const stateSelect = document.getElementById('sh-state');
+  const vpBtn = document.getElementById('sh-vp');
+  const themeCtl = document.getElementById('sh-theme');
+  const themeBtns = [...themeCtl.querySelectorAll('button')];
+  let current = null;
+  let currentStates = [];
+
+  screens.forEach(s => {
+    const option = document.createElement('option');
+    option.textContent = s.dataset.title || s.dataset.screen;
+    option.value = s.dataset.screen;
+    screenSelect.append(option);
+  });
+  screenSelect.onchange = () => show(screenSelect.value);
+
+  function show(slug) {
+    current = screens.find(s => s.dataset.screen === slug) || screens[0];
+    screens.forEach(s => s.hidden = s !== current);
+    screenSelect.value = current.dataset.screen;
+    history.replaceState(null, '', '#' + current.dataset.screen);
+    buildStates();
+  }
+
+  function buildStates() {
+    const declared = (current.dataset.states || '').split(',').map(x => x.trim()).filter(Boolean);
+    currentStates = ['Default', ...declared.filter(name => name !== 'Default')];
+    stateSelect.innerHTML = '';
+    currentStates.forEach(name => {
+      const option = document.createElement('option');
+      option.textContent = name;
+      option.value = name;
+      stateSelect.append(option);
+    });
+    applyState('Default');
+  }
+
+  function applyState(name) {
+    const active = currentStates.includes(name) ? name : 'Default';
+    current.querySelectorAll('[data-when]').forEach(el => {
+      el.hidden = !el.dataset.when.split(',').map(x => x.trim()).includes(active);
+    });
+    stateSelect.value = active;
+    window.dispatchEvent(new CustomEvent('proto-state', { detail: { screen: current.dataset.screen, state: active } }));
+  }
+  stateSelect.onchange = () => applyState(stateSelect.value);
+
+  window.prototypeShell = {
+    showScreen: show,
+    setState: applyState,
+    getScreen: () => current?.dataset.screen,
+    getState: () => stateSelect.value
+  };
+
+  const VPS = ['full', '390', '768'];
+  let vp = VPS.find(v => document.body.classList.contains('sh-vp-' + v)) || 'full';
+  function applyVp() {
+    VPS.forEach(v => document.body.classList.toggle('sh-vp-' + v, v === vp && v !== 'full'));
+    vpBtn.textContent = 'vp: ' + vp + ' (m)';
+    vpBtn.classList.toggle('on', vp !== 'full');
+  }
+  vpBtn.onclick = () => { vp = VPS[(VPS.indexOf(vp) + 1) % VPS.length]; applyVp(); };
+  applyVp();
+
+  const hasDark = [...document.styleSheets].some(sheet => {
+    try {
+      return [...sheet.cssRules].some(rule => (rule.selectorText || '')
+        .split(',').some(part => /\.sh-theme-dark$/.test(part.trim())));
+    } catch { return false }
+  });
+  let dark = false;
+  function applyTheme() {
+    document.documentElement.classList.toggle('sh-theme-dark', dark);
+    document.body.classList.toggle('sh-theme-dark', dark);
+    themeBtns.forEach(b => b.classList.toggle('on', (b.dataset.theme === 'dark') === dark));
+  }
+  themeCtl.hidden = !hasDark;
+  themeBtns.forEach(b => b.onclick = () => { dark = b.dataset.theme === 'dark'; applyTheme(); });
+  applyTheme();
+
+  addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const i = screens.indexOf(current);
+    if (e.key === 'ArrowRight') show(screens[(i + 1) % screens.length].dataset.screen);
+    if (e.key === 'ArrowLeft') show(screens[(i - 1 + screens.length) % screens.length].dataset.screen);
+    if (e.key === 'm') vpBtn.click();
+    if (e.key === 't' && !themeCtl.hidden) { dark = !dark; applyTheme(); }
+  });
+
+  addEventListener('hashchange', () => show(location.hash.slice(1)));
+</script>
+
+<script>
+/* ── product behavior (dummy data only) ── */
+(() => {
+  const $ = id => document.getElementById(id);
+  const fmt = (n, d = 0) => n.toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  function rng(seed) { let s = 0; for (const c of String(seed)) s = (s * 31 + c.charCodeAt(0)) >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+  const LATEST = '2026-12-17';
+  const RECORD_START = '2024-01-01';
+  let date = LATEST, cmp = 'd1', period = 365, late = false;
+  const CMP_LABEL = { d1: '전일 대비', w1: '전주 대비', y1: '전년 같은 날 대비' };
+  const RATE = { now: 196.42, d1: 195.88, w1: 197.10, y1: 189.35 };
+  const USD = 1432.5;
+
+  // per-date drift so picking another day visibly changes the numbers
+  function dayFactor(key) { if (date === LATEST) return 1; const r = rng(date + key)(); return 0.9 + r * 0.25; }
+  function baseline(key, value) {
+    const r = rng(key + cmp)();
+    if (cmp === 'd1') return value * (1 - (r - 0.55) * 0.04);
+    if (cmp === 'w1') return value * (1 - (r - 0.5) * 0.09);
+    return value * (1.12 + r * 0.08); // a year ago prices were higher
+  }
+  function chg(now, base, unit = '%') {
+    const p = (now - base) / base * 100;
+    if (Math.abs(p) < 0.05) return '<span class="chg flat">– 0.0%</span>';
+    return `<span class="chg ${p > 0 ? 'up' : 'down'}">${p > 0 ? '▲' : '▼'} ${fmt(Math.abs(p), 1)}%</span>`;
+  }
+  const md = d => { const [, m, dd] = d.split('-'); return `${+m}월 ${+dd}일`; };
+  const shift = (d, days) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + days); return t.toISOString().slice(0, 10); };
+
+  // China regions × grades (元/斤 min–max)
+  const GRADES = [['mill', '깐마늘용 원료', '米料'], ['ybhj', '일반 혼급', '一般混级'], ['hhj', '좋은 혼급', '好混级'], ['zdhj', '중대 혼급', '中大混级'], ['ls', '묵은 마늘 혼급', '老蒜混级']];
+  const REGIONS = [
+    ['진샹 종합', '金乡', { mill: [1.00, 1.25], ybhj: [1.57, 1.67], hhj: [1.98, 2.08], zdhj: [2.22, 2.32], ls: [1.40, 1.60] }],
+    ['진샹 위산 시장', '金乡鱼山', { mill: [1.02, 1.22], ybhj: [1.58, 1.68], hhj: [1.97, 2.07], zdhj: [2.20, 2.30], ls: [1.42, 1.58] }],
+    ['진샹 마지 시장', '金乡马集', { mill: [0.98, 1.20], ybhj: [1.55, 1.65], hhj: [1.95, 2.05], zdhj: [2.18, 2.28] }],
+    ['창산', '苍山', { mill: [1.05, 1.30], ybhj: [1.62, 1.75], hhj: [2.02, 2.12], zdhj: [2.30, 2.45], ls: [1.45, 1.62] }],
+    ['라이우', '莱芜', { mill: [1.10, 1.35], ybhj: [1.70, 1.82], hhj: [2.10, 2.25], zdhj: [2.40, 2.55] }],
+    ['치현', '杞县', { mill: [0.95, 1.18], ybhj: [1.50, 1.62], hhj: [1.90, 2.00], zdhj: [2.12, 2.24], ls: [1.36, 1.52] }],
+    ['중머우', '中牟', { mill: [0.92, 1.15], ybhj: [1.48, 1.60], hhj: [1.85, 1.98], ls: [1.30, 1.48] }],
+    ['화이양', '淮阳', { mill: [0.90, 1.12], ybhj: [1.46, 1.58], hhj: [1.84, 1.96] }],
+    ['펑현', '丰县', { mill: [0.96, 1.16], ybhj: [1.52, 1.64], hhj: [1.92, 2.04], zdhj: [2.15, 2.27], ls: [1.38, 1.55] }],
+  ];
+  const LATE_REGIONS = ['丰县', '淮阳'];
+  const regionAsOf = cn => late && LATE_REGIONS.includes(cn) ? shift(date, -2) : date;
+  const won = (mid, rate) => mid * 2 * rate;
+  const rateNow = () => RATE.now * (date === LATEST ? 1 : dayFactor('rate') * 0.2 + 0.8);
+
+  function spark(key) {
+    const r = rng(key + date); let v = 50; const pts = [];
+    for (let i = 0; i < 30; i++) { v += (r() - 0.48) * 8; pts.push(`${i * 3},${Math.max(2, Math.min(22, 24 - v / 4))}`); }
+    return `<svg class="spark" width="90" height="24" viewBox="0 0 90 24" aria-hidden="true"><polyline points="${pts.join(' ')}"/></svg>`;
+  }
+
+  function renderChina() {
+    const g = $('d-grade').value; const gName = GRADES.find(x => x[0] === g);
+    const rate = rateNow(); const rows = [];
+    REGIONS.forEach(([ko, cn, prices], idx) => {
+      const p = prices[g]; const asOf = regionAsOf(cn); const isLate = asOf !== date;
+      const id = 'cn-' + idx;
+      if (!p) {
+        rows.push(`<tr><td><button class="row-toggle" aria-expanded="false" aria-controls="${id}" data-row="${id}"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>${ko}<span class="cn">${cn}</span></button></td><td class="num muted" colspan="3">이 산지는 ${gName[1]} 시세를 올리지 않습니다</td><td class="col-spark"></td><td><span class="asof">${md(asOf)}</span></td></tr>`);
+      } else {
+        const f = dayFactor(cn + g); const lo = p[0] * f, hi = p[1] * f, mid = (lo + hi) / 2;
+        const base = baseline(cn + g, mid);
+        rows.push(`<tr><td><button class="row-toggle" aria-expanded="false" aria-controls="${id}" data-row="${id}"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>${ko}<span class="cn">${cn}</span></button></td><td class="num col-cny">${fmt(lo, 2)}–${fmt(hi, 2)}</td><td class="num">${fmt(won(mid, rate))}</td><td class="num">${chg(mid, base)}</td><td class="col-spark">${spark(cn + g)}</td><td><span class="asof ${isLate ? 'late' : ''}">${md(asOf)}${isLate ? ' · 늦음' : ''}</span></td></tr>`);
+      }
+      const items = GRADES.map(([k, kname, kcn]) => {
+        const q = prices[k]; if (!q) return `<div class="detail-item"><span class="muted">${kname} ${kcn}</span><b class="muted">시세 없음</b></div>`;
+        const f = dayFactor(cn + k); const m = (q[0] + q[1]) / 2 * f;
+        return `<div class="detail-item"><span class="muted">${kname} ${kcn}</span><b>${fmt(q[0] * f, 2)}–${fmt(q[1] * f, 2)} 元/斤</b>${fmt(won(m, rate))}원/kg · ${chg(m, baseline(cn + k, m))}</div>`;
+      }).join('');
+      rows.push(`<tr class="detail" id="${id}" hidden><td colspan="6"><div class="detail-grid">${items}</div></td></tr>`);
+    });
+    $('d-china').innerHTML = rows.join('');
+    $('d-china').querySelectorAll('.row-toggle').forEach(b => b.onclick = () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', open); $(b.dataset.row).hidden = !open;
+    });
+  }
+
+  const AT = [
+    ['깐마늘', '국산', 38.2, 7842, 6900, 9150], ['깐마늘', '중국', 21.6, 4118, 3650, 4600],
+    ['통마늘 (난지형)', '국산', 12.4, 6215, 5400, 7300], ['통마늘 (한지형)', '국산', 3.1, 9480, 8200, 11000],
+    ['다진 마늘', '국산', 1.8, 8960, 8500, 9400], ['다진 마늘', '중국', 0.6, 3870, 3870, 3870], ['통마늘', '중국', 0, 0, 0, 0],
+  ];
+  function renderAt() {
+    $('d-at').innerHTML = AT.map(([item, origin, vol, avg, lo, hi]) => {
+      if (!vol) return `<tr><td>${item}</td><td>${origin}</td><td class="num muted" colspan="4">이날 거래 없음</td><td><span class="asof">${md(date)}</span></td></tr>`;
+      const f = dayFactor(item + origin); const a = avg * f;
+      return `<tr><td>${item}</td><td><span class="badge ${origin === '국산' ? '' : 'badge-outline'}">${origin}</span></td><td class="num">${fmt(vol * f, 1)}톤</td><td class="num">${fmt(a)}</td><td class="num muted">${fmt(lo * f)}–${fmt(hi * f)}</td><td class="num">${chg(a, baseline(item + origin, a))}</td><td><span class="asof">${md(date)}</span></td></tr>`;
+    }).join('');
+  }
+
+  const KAMIS = [
+    ['깐마늘 (국산)', [162000, '20kg', 8100], [10133, '1kg', 10133]],
+    ['깐마늘 (수입)', [78500, '20kg', 3925], [5214, '1kg', 5214]],
+    ['통마늘 난지형 (국산)', [6380, '1kg', 6380], [8120, '1kg', 8120]],
+    ['통마늘 한지형 (국산)', null, [11860, '1kg', 11860]],
+  ];
+  function renderKamis() {
+    const asOf = late ? shift(date, -1) : date;
+    $('d-kamis').innerHTML = KAMIS.map(([name, w, r]) => {
+      const f = dayFactor(name);
+      const cell = x => x ? `${fmt(x[0] * f)}원 <span class="muted">/ ${x[1]}</span><br><span class="muted">(${fmt(x[2] * f)}원/kg)</span>` : '<span class="muted">이날 공시 없음</span>';
+      return `<tr><td>${name}</td><td class="num">${cell(w)}</td><td class="num">${cell(r)}</td><td class="num">${w ? chg(w[2] * f, baseline(name, w[2] * f)) : '<span class="muted">–</span>'}</td><td><span class="asof ${late ? 'late' : ''}">${md(asOf)}${late ? ' · 늦음' : ''}</span></td></tr>`;
+    }).join('');
+  }
+
+  const IMPORTS = [
+    ['중국', '냉동 마늘', 3912.4, 4498.3, 8.2], ['중국', '초산 조제 마늘', 1604.0, 1507.8, 14.6], ['중국', '깐마늘 (신선·냉장)', 412.7, 577.8, -21.3],
+    ['중국', '건조 마늘 (분말 포함)', 238.5, 596.3, 3.0], ['중국', '기타 조제 마늘 (다진 마늘 등)', 201.9, 343.2, 41.7],
+    ['베트남', '냉동 마늘', 62.0, 68.2, null], ['미국', '건조 마늘 (분말 포함)', 18.4, 101.2, -8.4], ['스페인', '통마늘 (신선·냉장)', 22.0, 96.8, 120.0], ['태국', '기타 조제 마늘 (다진 마늘 등)', 10.1, 21.2, -55.2],
+  ];
+  function renderImports() {
+    const m = $('d-month').value; const c = $('d-country').value; const mf = m === '2026-11' ? 1 : m === '2026-10' ? 0.93 : 1.08;
+    const rows = IMPORTS.filter(r => c === 'all' || r[0] === c);
+    let tw = 0, ta = 0;
+    const html = rows.map(([cty, item, w, amt, yoy]) => {
+      w *= mf; amt *= mf; tw += w; ta += amt; const up = amt / w;
+      const y = yoy === null ? '<span class="badge">작년 같은 달 수입 없음</span>' : `<span class="chg ${yoy > 0 ? 'up' : 'down'}">${yoy > 0 ? '▲' : '▼'} ${fmt(Math.abs(yoy), 1)}%</span>`;
+      return `<tr><td>${cty}</td><td>${item}</td><td class="num">${fmt(w, 1)}톤</td><td class="num">${fmt(amt, 1)}천 달러</td><td class="num">${fmt(up, 2)}</td><td class="num">${fmt(up * USD)}</td><td class="num">${y}</td></tr>`;
+    }).join('');
+    const total = rows.length > 1 ? `<tr class="total"><td colspan="2">합계</td><td class="num">${fmt(tw, 1)}톤</td><td class="num">${fmt(ta, 1)}천 달러</td><td class="num">${fmt(ta / tw, 2)}</td><td class="num">${fmt(ta / tw * USD)}</td><td class="num"><span class="chg up">▲ 9.4%</span></td></tr>` : '';
+    $('d-imports').innerHTML = html + total;
+  }
+
+  function renderKpis() {
+    const r = rateNow(); const f = k => dayFactor(k);
+    const jx = 1.62 * f('金乡ybhj'), cnPeel = 4118 * f('깐마늘중국'), krPeel = 7842 * f('깐마늘국산'), retail = 10133 * f('깐마늘 (국산)');
+    const tiles = [
+      ['진샹 일반 혼급 (중국 산지)', `${fmt(won(jx, r))}<small>원/kg</small>`, `${fmt(jx, 2)}元/斤`, chg(jx, baseline('金乡ybhj', jx)), md(date)],
+      ['국내 도매 깐마늘 · 중국산', `${fmt(cnPeel)}<small>원/kg</small>`, `거래량 ${fmt(21.6 * f('깐마늘중국'), 1)}톤`, chg(cnPeel, baseline('깐마늘중국', cnPeel)), md(date)],
+      ['국내 도매 깐마늘 · 국산', `${fmt(krPeel)}<small>원/kg</small>`, `거래량 ${fmt(38.2 * f('깐마늘국산'), 1)}톤`, chg(krPeel, baseline('깐마늘국산', krPeel)), md(date)],
+      ['KAMIS 깐마늘 (국산) 소매', `${fmt(retail)}<small>원/kg</small>`, '전국 소매 평균', chg(retail, baseline('깐마늘 (국산)', retail * 1.0)), late ? md(shift(date, -1)) + ' · 늦음' : md(date)],
+      ['11월 마늘 수입량 (모든 수출국)', `${fmt(6482.0, 1)}<small>톤</small>`, '평균 1.20달러/kg · 전년 같은 달 대비', '<span class="chg up">▲ 9.4%</span>', '2026년 11월'],
+      ['원/위안 환율', `${fmt(r, 2)}<small>원</small>`, `원/달러 ${fmt(USD, 1)}원`, chg(r, cmp === 'y1' ? RATE.y1 : cmp === 'w1' ? RATE.w1 : RATE.d1), md(date)],
+    ];
+    $('d-kpis').innerHTML = tiles.map(([l, v, s, c, a]) => `<div class="card kpi" data-component="Card"><div class="kpi-label">${l}</div><div class="kpi-value">${v}</div><div class="kpi-sub">${s}</div><div class="kpi-foot">${c}<span class="asof ${String(a).includes('늦음') ? 'late' : ''}">${a}</span></div></div>`).join('');
+  }
+
+  function renderFresh() {
+    const items = [
+      ['중국 산지 시세 (大蒜网)', late ? `${md(date)} · 2곳 늦음` : md(date), late],
+      ['도매시장 정산 (aT)', md(date), false],
+      ['KAMIS 도·소매', late ? md(shift(date, -1)) + ' · 늦음' : md(date), late],
+      ['수입 통계 (관세청)', '2026년 11월분', false],
+      ['중국 수급표', '2026년 9월 발표', false],
+      ['환율', md(date), false],
+    ];
+    $('d-fresh').innerHTML = items.map(([n, a, l]) => `<li><span class="dot ${l ? 'late' : ''}"></span>${n} <b style="font-weight:500;color:var(--foreground)">${a}</b></li>`).join('');
+  }
+
+  function series(key, n, end, prevShift) {
+    const r = rng(key + n + date); const pts = [end]; let v = end;
+    for (let i = 1; i < n; i++) { v = v * (1 + (r() - 0.5) * 0.035) + (prevShift ? end * 0.0006 : 0); pts.unshift(v); }
+    return pts;
+  }
+  function chartSvg(cur, prev, unit) {
+    const W = 300, H = 140, L = 34, B = 18, T = 6;
+    const all = cur.concat(prev); const min = Math.min(...all) * 0.98, max = Math.max(...all) * 1.02;
+    const x = i => L + i / (cur.length - 1) * (W - L - 4); const y = v => T + (1 - (v - min) / (max - min)) * (H - T - B);
+    const path = arr => arr.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+    const ticks = [min, (min + max) / 2, max].map(v => `<text class="axis-label" x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${fmt(v)}</text><line class="axis" x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}" stroke-opacity=".6"/>`).join('');
+    const lbl = period === 90 ? ['9월', '10월', '11월', '12월'] : period === 365 ? ['2026.1', '4', '7', '10', '12'] : ['2024', '2025', '2026'];
+    const xl = lbl.map((t, i) => `<text class="axis-label" x="${L + i / (lbl.length - 1) * (W - L - 4)}" y="${H - 4}" text-anchor="${i === 0 ? 'start' : i === lbl.length - 1 ? 'end' : 'middle'}">${t}</text>`).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${unit} 추이">${ticks}${xl}<path class="line-prev" d="${path(prev)}"/><path class="line" d="${path(cur)}"/><circle class="marker" r="3" cx="${x(cur.length - 1)}" cy="${y(cur[cur.length - 1])}"/></svg>`;
+  }
+  function renderCharts() {
+    const r = rateNow();
+    const n = period === 90 ? 90 : period === 365 ? 52 : 36;
+    const defs = [
+      ['중국 진샹 일반 혼급', '원/kg · 일별', won(1.62 * dayFactor('金乡ybhj'), r)],
+      ['국내 도매 깐마늘 중국산', '원/kg · aT 정산 일별', 4118 * dayFactor('깐마늘중국')],
+      ['중국산 냉동 마늘 수입 단가', '원/kg · 관세청 월별', 1.15 * USD],
+    ];
+    $('d-charts').innerHTML = defs.map(([t, u, end], i) => {
+      const cur = series(t, i === 2 ? Math.min(n, period === 90 ? 3 : period === 365 ? 12 : 36) : n, end);
+      const prev = series(t + 'prev', cur.length, end * 1.14, true);
+      return `<div class="card chart"><h3>${t}</h3><div class="chart-meta"><span>${u}</span><b style="color:var(--foreground);font-weight:600">${fmt(end)}</b></div>${chartSvg(cur, prev, t)}<div class="legend"><span><i></i>최근</span><span><i class="prev"></i>1년 전</span></div></div>`;
+    }).join('');
+  }
+
+  function renderAll() {
+    const lbl = CMP_LABEL[cmp];
+    ['d-cmp-h1', 'd-cmp-h2'].forEach(id => $(id).textContent = lbl);
+    $('d-cmp-h3').textContent = '도매 ' + lbl;
+    const t = new Date(shift(date, 1) + 'T12:00:00Z'); const wd = '일월화수목금토'[t.getUTCDay()];
+    $('d-greeting').textContent = date === LATEST ? `2026년 12월 18일 (금) 아침 · 12월 17일까지의 자료` : `${date.slice(0, 4)}년 ${md(date)} 자료를 보고 있습니다 (${wd}요일 아침 화면)`;
+    renderFresh(); renderKpis(); renderChina(); renderAt(); renderKamis(); renderCharts(); renderImports();
+  }
+
+  function setDate(v) {
+    date = v || LATEST; $('d-date').value = date;
+    if (date < RECORD_START) {
+      $('d-body').hidden = true;
+      $('d-greeting').textContent = `${+date.slice(0, 4)}년 ${md(date)} 자료를 찾고 있습니다`;
+      window.prototypeShell.setState('기록 이전 날짜'); return;
+    }
+    if (window.prototypeShell.getState() === '기록 이전 날짜') window.prototypeShell.setState('Default');
+    $('d-body').hidden = false; renderAll();
+  }
+  $('d-date').onchange = e => setDate(e.target.value);
+  $('d-reset').onclick = () => setDate(LATEST);
+  $('d-compare').querySelectorAll('button').forEach(b => b.onclick = () => {
+    cmp = b.dataset.cmp; $('d-compare').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); renderAll();
+  });
+  $('d-period').querySelectorAll('button').forEach(b => b.onclick = () => {
+    period = +b.dataset.p; $('d-period').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); renderCharts();
+  });
+  $('d-grade').onchange = renderChina;
+  $('d-month').onchange = renderImports;
+  $('d-country').onchange = renderImports;
+  document.querySelectorAll('[data-tab]').forEach(t => t.onclick = () => {
+    document.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-selected', x === t));
+    document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== t.dataset.tab);
+  });
+
+  addEventListener('proto-state', e => {
+    if (e.detail.screen === 'dashboard') {
+      if (e.detail.state === '기록 이전 날짜') {
+        if (date >= RECORD_START) date = '2023-06-03';
+        $('d-date').value = date; $('d-body').hidden = true;
+        $('d-empty-title').textContent = `${+date.slice(0, 4)}년 ${md(date)}의 기록은 없습니다`;
+        return;
+      }
+      late = e.detail.state === '일부 자료 늦음';
+      if (date < RECORD_START) date = LATEST;
+      $('d-date').value = date; $('d-body').hidden = false; renderAll();
+    }
+    if (e.detail.screen === 'login' && e.detail.state === 'Default') $('l-pw').value = 'password-demo';
+    if (e.detail.screen === 'supply-entry') $('toast').hidden = true;
+  });
+
+  $('login-form').onsubmit = e => {
+    e.preventDefault();
+    if (!$('l-pw').value || $('l-pw').value === 'wrong') { window.prototypeShell.setState('로그인 실패'); return; }
+    window.prototypeShell.showScreen('dashboard');
+  };
+  $('l-pw').oninput = () => { if (window.prototypeShell.getState() === '로그인 실패') window.prototypeShell.setState('Default'); };
+  $('entry-form').onsubmit = e => {
+    e.preventDefault();
+    if (!$('hist').querySelector('[data-new]')) $('hist').insertAdjacentHTML('afterbegin', '<div class="hist-item" data-new><span>2026년 12월 회의<br><span class="muted">발표 2026-12-16 · 생산량 1,645만 톤</span></span><a href="#supply-entry">원문</a></div>');
+    $('toast').hidden = false; clearTimeout(window.__t); window.__t = setTimeout(() => $('toast').hidden = true, 3200);
+  };
+  $('moa-link').onclick = e => e.preventDefault();
+
+  renderAll();
+  window.prototypeShell.showScreen(location.hash.slice(1) || 'dashboard');
+})();
+</script>
