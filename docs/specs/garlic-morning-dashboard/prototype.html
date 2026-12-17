@@ -778,23 +778,23 @@
   }
 
   const AT = [
-    ['깐마늘', '국산', 38.2, 7842, 6900, 9150], ['깐마늘', '중국', 21.6, 4118, 3650, 4600],
+    ['깐마늘', '국산', 38.2, 7842, 6900, 9150], ['깐마늘', '수입', 0.04, 5150, 4700, 5600],
+    ['냉동 마늘', '수입', 0.03, 2340, 2340, 2340],
     ['통마늘 (난지형)', '국산', 12.4, 6215, 5400, 7300], ['통마늘 (한지형)', '국산', 3.1, 9480, 8200, 11000],
-    ['다진 마늘', '국산', 1.8, 8960, 8500, 9400], ['다진 마늘', '중국', 0.6, 3870, 3870, 3870], ['통마늘', '중국', 0, 0, 0, 0],
+    ['다진 마늘', '국산', 1.8, 8960, 8500, 9400], ['다진 마늘', '수입', 0, 0, 0, 0],
   ];
   function renderAt() {
     $('d-at').innerHTML = AT.map(([item, origin, vol, avg, lo, hi]) => {
       if (!vol) return `<tr><td>${item}</td><td>${origin}</td><td class="num muted" colspan="4">이날 거래 없음</td><td><span class="asof">${md(date)}</span></td></tr>`;
       const f = dayFactor(item + origin); const a = avg * f;
-      return `<tr><td>${item}</td><td><span class="badge ${origin === '국산' ? '' : 'badge-outline'}">${origin}</span></td><td class="num">${fmt(vol * f, 1)}톤</td><td class="num">${fmt(a)}</td><td class="num muted">${fmt(lo * f)}–${fmt(hi * f)}</td><td class="num">${chg(a, baseline(item + origin, a))}</td><td><span class="asof">${md(date)}</span></td></tr>`;
+      return `<tr><td>${item}</td><td><span class="badge ${origin === '국산' ? '' : 'badge-outline'}">${origin}</span></td><td class="num">${fmt(vol * f, vol < 1 ? 2 : 1)}톤</td><td class="num">${fmt(a)}</td><td class="num muted">${fmt(lo * f)}–${fmt(hi * f)}</td><td class="num">${chg(a, baseline(item + origin, a))}</td><td><span class="asof">${md(date)}</span></td></tr>`;
     }).join('');
   }
 
   const KAMIS = [
     ['깐마늘 (국산)', [162000, '20kg', 8100], [10133, '1kg', 10133]],
-    ['깐마늘 (수입)', [78500, '20kg', 3925], [5214, '1kg', 5214]],
-    ['통마늘 난지형 (국산)', [6380, '1kg', 6380], [8120, '1kg', 8120]],
-    ['통마늘 한지형 (국산)', null, [11860, '1kg', 11860]],
+    ['피마늘 난지 (대서)', [74900, '10kg', 7490], null],
+    ['피마늘 한지', [82000, '10kg', 8200], null],
   ];
   function renderKamis() {
     const asOf = late ? shift(date, -1) : date;
@@ -825,10 +825,10 @@
 
   function renderKpis() {
     const r = rateNow(); const f = k => dayFactor(k);
-    const jx = 1.62 * f('金乡ybhj'), cnPeel = 4118 * f('깐마늘중국'), krPeel = 7842 * f('깐마늘국산'), retail = 10133 * f('깐마늘 (국산)');
+    const jx = 1.62 * f('金乡ybhj'), cnPeelImp = 1.62 * USD, krPeel = 7842 * f('깐마늘국산'), retail = 10133 * f('깐마늘 (국산)');
     const tiles = [
       ['진샹 일반 혼급 (중국 산지)', `${fmt(won(jx, r))}<small>원/kg</small>`, `${fmt(jx, 2)}元/斤`, chg(jx, baseline('金乡ybhj', jx)), md(date)],
-      ['국내 도매 깐마늘 · 중국산', `${fmt(cnPeel)}<small>원/kg</small>`, `거래량 ${fmt(21.6 * f('깐마늘중국'), 1)}톤`, chg(cnPeel, baseline('깐마늘중국', cnPeel)), md(date)],
+      ['중국산 깐마늘 수입 단가', `${fmt(cnPeelImp)}<small>원/kg</small>`, '1.62달러/kg · 42.8톤 · 전년 같은 달 대비', '<span class="chg down">▼ 16.5%</span>', '2026년 11월'],
       ['국내 도매 깐마늘 · 국산', `${fmt(krPeel)}<small>원/kg</small>`, `거래량 ${fmt(38.2 * f('깐마늘국산'), 1)}톤`, chg(krPeel, baseline('깐마늘국산', krPeel)), md(date)],
       ['KAMIS 깐마늘 (국산) 소매', `${fmt(retail)}<small>원/kg</small>`, '전국 소매 평균', chg(retail, baseline('깐마늘 (국산)', retail * 1.0)), late ? md(shift(date, -1)) + ' · 늦음' : md(date)],
       ['11월 마늘 수입량 (모든 수출국)', `${fmt(6482.0, 1)}<small>톤</small>`, '평균 1.20달러/kg · 전년 같은 달 대비', '<span class="chg up">▲ 9.4%</span>', '2026년 11월'],
@@ -869,11 +869,11 @@
     const n = period === 90 ? 90 : period === 365 ? 52 : 36;
     const defs = [
       ['중국 진샹 일반 혼급', '원/kg · 일별', won(1.62 * dayFactor('金乡ybhj'), r)],
-      ['국내 도매 깐마늘 중국산', '원/kg · aT 정산 일별', 4118 * dayFactor('깐마늘중국')],
+      ['중국산 깐마늘 수입 단가', '원/kg · 관세청 월별', 1.62 * USD],
       ['중국산 냉동 마늘 수입 단가', '원/kg · 관세청 월별', 1.15 * USD],
     ];
     $('d-charts').innerHTML = defs.map(([t, u, end], i) => {
-      const cur = series(t, i === 2 ? Math.min(n, period === 90 ? 3 : period === 365 ? 12 : 36) : n, end);
+      const cur = series(t, i >= 1 ? Math.min(n, period === 90 ? 3 : period === 365 ? 12 : 36) : n, end);
       const prev = series(t + 'prev', cur.length, end * 1.14, true);
       return `<div class="card chart"><h3>${t}</h3><div class="chart-meta"><span>${u}</span><b style="color:var(--foreground);font-weight:600">${fmt(end)}</b></div>${chartSvg(cur, prev, t)}<div class="legend"><span><i></i>최근</span><span><i class="prev"></i>1년 전</span></div></div>`;
     }).join('');
