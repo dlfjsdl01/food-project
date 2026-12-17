@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRightIcon } from "lucide-react";
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useState } from "react";
 
 import { Card } from "@/components/ui/card";
@@ -123,7 +124,7 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
                         onClick={() => toggle(r.key)}
                         className="inline-flex items-center gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform", expanded && "rotate-90")} />
+                        <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform", expanded && "rotate-90")} />
                         {r.ko}
                         <span className="text-xs text-muted-foreground max-[480px]:hidden">{r.cn}</span>
                       </button>
