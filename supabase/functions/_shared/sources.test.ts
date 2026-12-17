@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { classifyAtItem, mapAtItems } from "./at.ts";
+import { AT_MARKETS } from "./catalog.ts";
 import { parseCustomsXml } from "./customs.ts";
 import { dataGoKrBody } from "./datagokr.ts";
 import { parseEcosRows } from "./ecos.ts";
@@ -139,5 +142,13 @@ describe("ECOS exchange rates", () => {
     ]);
     expect(parseEcosRows({ RESULT: { CODE: "INFO-200", MESSAGE: "해당하는 데이터가 없습니다." } })).toEqual([]);
     expect(() => parseEcosRows({ RESULT: { CODE: "ERROR-100", MESSAGE: "인증키가 유효하지 않습니다." } })).toThrow(/ERROR-100/);
+  });
+});
+
+describe("aT market list", () => {
+  it("matches the market count the at_days view waits for before calling a day complete", () => {
+    const sql = readFileSync("supabase/migrations/20261217171908_garlic_dashboard_schema.sql", "utf8");
+    const view = sql.slice(sql.indexOf("create view public.at_days"), sql.indexOf("group by trade_date;"));
+    expect(view).toContain(`count(*) >= ${AT_MARKETS.length}`);
   });
 });

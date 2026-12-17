@@ -85,15 +85,18 @@ create table public.at_market_days (
   primary key (trade_date, market_code)
 );
 
--- One row per collected day. A day counts as complete once it was fetched
--- after it ended in Korea; earlier fetches of the same day are partial.
+-- One row per collected day. A day counts as complete once every market was
+-- fetched after it ended in Korea; a market fetched earlier still holds that
+-- day's partial trades. All 32 markets (AT_MARKETS in catalog.ts) must be in,
+-- except on a closed day, where the backfill stops after 서울가락 had nothing.
 create view public.at_days with (security_invoker = true) as
 select
   trade_date,
   count(*) as markets,
   sum(row_count) as row_count,
   max(fetched_at) as fetched_at,
-  max(fetched_at) >= ((trade_date + 1)::timestamp at time zone 'Asia/Seoul') as complete
+  min(fetched_at) >= ((trade_date + 1)::timestamp at time zone 'Asia/Seoul')
+    and (count(*) >= 32 or sum(row_count) = 0) as complete
 from public.at_market_days
 group by trade_date;
 comment on view public.at_days is 'Markets fetched and garlic rows found per aT settlement day.';
