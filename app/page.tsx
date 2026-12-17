@@ -1,4 +1,5 @@
-import { CalendarIcon } from "lucide-react";
+import { Calendar03Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -39,7 +40,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <CalendarIcon />
+              <HugeiconsIcon icon={Calendar03Icon} strokeWidth={2} />
             </EmptyMedia>
             <EmptyTitle>{ymd(view.date)}의 기록은 없습니다</EmptyTitle>
             <EmptyDescription>

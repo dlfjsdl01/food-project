@@ -1,4 +1,5 @@
-import { TriangleAlertIcon } from "lucide-react";
+import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
@@ -11,7 +12,7 @@ export function LateAlert({ alerts }: { alerts: string[] }) {
   if (!alerts.length) return null;
   return (
     <Alert role="status" className="mb-4 border-destructive/35">
-      <TriangleAlertIcon className="text-destructive!" aria-hidden />
+      <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="text-destructive!" aria-hidden />
       <AlertTitle className="font-semibold">일부 자료가 아직 들어오지 않았습니다</AlertTitle>
       <AlertDescription className="text-[13px]">{alerts.join(" ")}</AlertDescription>
     </Alert>
