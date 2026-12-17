@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+
+import { gradePricesForArticle, parseArticle, parseListPage } from "./dasuan.ts";
+
+// Trimmed copies of the page structure 大蒜网 serves (2026-12), with made-up prices.
+const LIST_HTML = `
+<section class="ds-list">
+  <article class="ds-card"><h2><a href="https://www.cndasuan.com/news/baoxian/articles_93401.html" title="2026年12月17日金乡大蒜最新价格">2026年12月17日金乡大蒜最新价格</a></h2>
+    <div class="ds-meta"><time datetime="2026-12-17 10:01">2026-12-17 10:01</time></div></article>
+  <article class="ds-card"><h2><a href="https://www.cndasuan.com/news/baoxian/articles_93400.html" title="2026年12月16日苍山大蒜最新价格">2026年12月16日苍山大蒜最新价格</a></h2></article>
+  <article class="ds-card"><h2><a href="https://www.cndasuan.com/news/baoxian/articles_93391.html" title="2026年12月17日聊城大蒜最新价格">2026年12月17日聊城大蒜最新价格</a></h2></article>
+  <article class="ds-card"><h2><a href="https://www.cndasuan.com/news/baoxian/articles_93390.html" title="2026年12月17日永年蒜薹最新价格">2026年12月17日永年蒜薹最新价格</a></h2></article>
+</section>
+<nav class="ds-pagination"><a href='https://www.cndasuan.com/news/baoxian/index_2.html'>下一页</a><a href='https://www.cndasuan.com/news/baoxian/index_1613.html'>末页</a></nav>`;
+
+const JINXIANG_HTML = `
+<header class="garlic-header"><h1>2026年12月17日金乡大蒜最新价格</h1>
+<div class="garlic-meta"><time datetime="2026-12-17 10:01:33">2026-12-17 10:01:33</time></div></header>
+<article class="garlic-content">
+<p><strong>金乡鱼山大<a href="https://www.cndasuan.com" style="x">蒜</a>市场：</strong></p>   <p> <strong>库内：</strong></p>
+<p><a href="https://www.cndasuan.com">蒜</a>米料：1.00-1.25元/斤。</p>
+<p>一般混级：1.57-1.67元/斤。</p>
+<p><strong>金乡马集：</strong></p><p><strong>库内：</strong></p>
+<p>一般混级：1.55-1.65元/斤。</p>
+<p><strong>金乡：</strong></p><p><strong>库内：</strong></p>
+<p>蒜米料：1.02-1.27元/斤。</p>
+<p>一般混级：1.58-1.68元/斤。</p>
+<p>大混级：2.30-2.45元/斤。</p>
+<p>老<a href="https://www.cndasuan.com">蒜</a>混级：1.40-1.60元/斤。</p>
+<p>&nbsp;</p>
+<p>交易价格（官网报价）：</p>
+<table><tr><td>杂交红蒜</td><td>好混级</td><td>1.98-2.08</td></tr></table>
+<p>好混级：9.99-9.99元/斤。</p>
+</article>`;
+
+const QIXIAN_HTML = `
+<h1>2026年12月16日杞县大蒜最新价格</h1><time datetime="2026-12-16 11:03:32">x</time>
+<article class="garlic-content">
+<p><strong>杞县苏木：</strong></p><p><strong>库内：</strong></p>
+<p>蒜米料：1.00-1.20元/斤。</p><p>一般混级：1.50-1.65元/斤。</p>
+<p><strong>杞县晟大物流园：</strong></p><p><strong>库内：</strong></p>
+<p>一般混级：1.40-1.60元/斤。</p><p>好混级：1.90-2.10元/斤。</p>
+</article>`;
+
+const HUAIYANG_HTML = `
+<h1>2026年12月17日淮阳大蒜最新价格</h1>
+<article class="garlic-content">
+<p><strong>周口淮阳：</strong></p><p><strong>库外：</strong></p>
+<p>一般混级：1.70元/斤左右。</p>
+</article>`;
+
+describe("大蒜网 list page", () => {
+  it("reads article ids, price dates and the tracked region of each title", () => {
+    const items = parseListPage(LIST_HTML);
+    expect(items).toEqual([
+      expect.objectContaining({ id: 93401, priceDate: "2026-12-17", region: "jinxiang" }),
+      expect.objectContaining({ id: 93400, priceDate: "2026-12-16", region: "cangshan" }),
+      expect.objectContaining({ id: 93391, priceDate: "2026-12-17", region: null }),
+      expect.objectContaining({ id: 93390, priceDate: null, region: null }),
+    ]);
+  });
+});
+
+describe("大蒜网 article", () => {
+  it("takes the price date from the title and the post time from the page", () => {
+    const article = parseArticle(JINXIANG_HTML);
+    expect(article.region).toBe("jinxiang");
+    expect(article.priceDate).toBe("2026-12-17");
+    expect(article.publishedAt).toBe("2026-12-17T10:01:33+08:00");
+  });
+
+  it("uses the section named after the region and maps grade names to the five grades", () => {
+    const { own } = gradePricesForArticle(parseArticle(JINXIANG_HTML));
+    const byGrade = Object.fromEntries(own.map((p) => [p.grade, [p.low, p.high]]));
+    expect(byGrade).toEqual({ mill: [1.02, 1.27], ybhj: [1.58, 1.68], ls: [1.4, 1.6] });
+    expect(own.every((p) => p.region === "jinxiang" && p.section === "金乡")).toBe(true);
+  });
+
+  it("ignores the official table and anything after it", () => {
+    const { own } = gradePricesForArticle(parseArticle(JINXIANG_HTML));
+    expect(own.find((p) => p.grade === "hhj")).toBeUndefined();
+  });
+
+  it("fills sub-market regions from their sections of the 金乡 article", () => {
+    const { derived } = gradePricesForArticle(parseArticle(JINXIANG_HTML));
+    const pick = (region: string) =>
+      Object.fromEntries(derived.filter((p) => p.region === region).map((p) => [p.grade, p.low]));
+    expect(pick("jinxiang_yushan")).toEqual({ mill: 1.0, ybhj: 1.57 });
+    expect(pick("jinxiang_maji")).toEqual({ ybhj: 1.55 });
+  });
+
+  it("falls back to the first market when no section carries the region name", () => {
+    const { own } = gradePricesForArticle(parseArticle(QIXIAN_HTML));
+    expect(own.map((p) => [p.grade, p.section])).toEqual([
+      ["mill", "杞县苏木"],
+      ["ybhj", "杞县苏木"],
+    ]);
+  });
+
+  it("reads a single 'about' price as both ends of the range", () => {
+    const { own } = gradePricesForArticle(parseArticle(HUAIYANG_HTML));
+    expect(own).toEqual([
+      expect.objectContaining({ grade: "ybhj", low: 1.7, high: 1.7, storage: "库外" }),
+    ]);
+  });
+});

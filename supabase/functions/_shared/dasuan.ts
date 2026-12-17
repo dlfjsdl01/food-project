@@ -1,0 +1,184 @@
+// Parsing of 大蒜网 (cndasuan.com) origin price pages.
+// List: https://www.cndasuan.com/news/baoxian/index.html, index_2.html, ...
+// Article: one region and day per post, prices as text lines like "米料：1.00-1.25元/斤。".
+
+import { GRADE_ALIASES, REGIONS, type GradeKey, type RegionKey } from "./catalog.ts";
+
+export const DASUAN_ORIGIN = "https://www.cndasuan.com";
+export const listPageUrl = (page: number) =>
+  `${DASUAN_ORIGIN}/news/baoxian/${page <= 1 ? "index" : `index_${page}`}.html`;
+
+export type ListItem = {
+  id: number;
+  url: string;
+  title: string;
+  priceDate: string | null;
+  region: RegionKey | null;
+};
+
+export type ParsedArticle = {
+  title: string;
+  priceDate: string | null;
+  region: RegionKey | null;
+  publishedAt: string | null;
+  lines: string[];
+};
+
+export type GradePrice = {
+  region: RegionKey;
+  grade: GradeKey;
+  low: number;
+  high: number;
+  section: string | null;
+  storage: string | null;
+  rawName: string;
+  rawLine: string;
+};
+
+const TITLE_RE = /^(\d{4})年(\d{1,2})月(\d{1,2})日(.+?)大蒜最新价格$/;
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&amp;/g, "&");
+}
+
+/** Price date and tracked region from a title such as 2026年12月17日金乡大蒜最新价格. */
+export function readTitle(title: string): { priceDate: string | null; region: RegionKey | null } {
+  const m = TITLE_RE.exec(title.trim());
+  if (!m) return { priceDate: null, region: null };
+  const [, y, mo, d, name] = m;
+  const priceDate = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  const region = REGIONS.find((r) => r.cn === name.trim())?.key ?? null;
+  return { priceDate, region };
+}
+
+export function parseListPage(html: string): ListItem[] {
+  const items: ListItem[] = [];
+  const re = /<h2>\s*<a href="(https?:\/\/www\.cndasuan\.com\/news\/baoxian\/articles_(\d+)\.html)"[^>]*title="([^"]*)"/g;
+  for (const m of html.matchAll(re)) {
+    const title = decodeEntities(m[3]).trim();
+    items.push({ id: Number(m[2]), url: m[1].replace(/^http:/, "https:"), title, ...readTitle(title) });
+  }
+  return items;
+}
+
+/** The page number behind the 末页 (last page) link, when present. */
+export function lastPageNumber(html: string): number | null {
+  const m = /index_(\d+)\.html'?"?>末页/.exec(html);
+  return m ? Number(m[1]) : null;
+}
+
+export function parseArticle(html: string): ParsedArticle {
+  const title = decodeEntities(/<h1>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+  const time = /<time datetime="(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}(?::\d{2})?)"/.exec(html);
+  const publishedAt = time ? `${time[1]}T${time[2].length === 5 ? `${time[2]}:00` : time[2]}+08:00` : null;
+  const body = /<article class="garlic-content">([\s\S]*?)<\/article>/.exec(html)?.[1] ?? "";
+  const text = body
+    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "")
+    .replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d|\/table)[^>]*>/gi, "\n")
+    .replace(/<td[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, "");
+  const lines = decodeEntities(text)
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return { title, ...readTitle(title), publishedAt, lines };
+}
+
+type PriceLine = {
+  section: string | null;
+  storage: string | null;
+  rawName: string;
+  low: number;
+  high: number;
+  raw: string;
+};
+
+const PRICE_RE = /^(.+?)[：:]\s*(\d+(?:\.\d+)?)(?:\s*[-—–~～]\s*(\d+(?:\.\d+)?))?\s*元\/斤/;
+const HEADING_RE = /^(.+?)[：:]\s*$/;
+const STORAGE = new Set(["库内", "库外"]);
+
+/** Price lines with the market section and storage block they sit under. */
+function priceLines(lines: string[]): PriceLine[] {
+  const out: PriceLine[] = [];
+  let section: string | null = null;
+  let storage: string | null = null;
+  for (const line of lines) {
+    // The official quote table and the notes below it repeat or mix markets.
+    if (line.includes("交易价格") || line.startsWith("备注")) break;
+    const price = PRICE_RE.exec(line);
+    if (price) {
+      const low = Number(price[2]);
+      out.push({
+        section,
+        storage,
+        rawName: price[1].replace(/\s+/g, ""),
+        low,
+        high: price[3] ? Number(price[3]) : low,
+        raw: line,
+      });
+      continue;
+    }
+    const heading = HEADING_RE.exec(line);
+    if (!heading) continue;
+    const name = heading[1].replace(/\s+/g, "");
+    if (STORAGE.has(name)) {
+      storage = name;
+    } else {
+      section = name;
+      storage = null;
+    }
+  }
+  return out;
+}
+
+function pick(region: RegionKey, lines: PriceLine[]): GradePrice[] {
+  const seen = new Set<GradeKey>();
+  const out: GradePrice[] = [];
+  for (const line of lines) {
+    const grade = GRADE_ALIASES[line.rawName];
+    if (!grade || seen.has(grade)) continue;
+    seen.add(grade);
+    out.push({
+      region,
+      grade,
+      low: line.low,
+      high: line.high,
+      section: line.section,
+      storage: line.storage,
+      rawName: line.rawName,
+      rawLine: line.raw,
+    });
+  }
+  return out;
+}
+
+/**
+ * Grade prices an article gives its own region, plus prices for regions whose
+ * market appears as a section of this article (the 金乡 post lists 鱼山 and 马集).
+ */
+export function gradePricesForArticle(article: ParsedArticle): { own: GradePrice[]; derived: GradePrice[] } {
+  const region = REGIONS.find((r) => r.key === article.region);
+  if (!region) return { own: [], derived: [] };
+  const lines = priceLines(article.lines);
+  const sections = [...new Set(lines.map((l) => l.section))];
+  const chosen = sections.includes(region.cn) ? region.cn : sections[0];
+  const own = pick(region.key, lines.filter((l) => l.section === chosen));
+
+  const derived: GradePrice[] = [];
+  for (const sub of REGIONS) {
+    if (sub.alsoIn?.region !== region.key) continue;
+    const section = sections.find((s) => s?.startsWith(sub.alsoIn!.sectionPrefix));
+    if (section === undefined) continue;
+    derived.push(...pick(sub.key, lines.filter((l) => l.section === section)));
+  }
+  return { own, derived };
+}

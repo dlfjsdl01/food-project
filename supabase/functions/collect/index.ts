@@ -1,0 +1,46 @@
+// Collector tick, called by pg_cron every two minutes with the secret key.
+// See supabase/functions/_shared/collector.ts for the schedule and limits.
+
+import { withSupabase } from "@supabase/server";
+
+import { type LaneName, runTick } from "../_shared/collector.ts";
+import { supabaseStore } from "../_shared/store_supabase.ts";
+
+const USER_AGENT = "Mozilla/5.0 (compatible; garlic-monitor/1.0; company-internal price board)";
+
+const http = {
+  async get(url: string) {
+    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20_000) });
+    return { status: res.status, text: await res.text() };
+  },
+};
+
+function secret(name: string): string | null {
+  const v = Deno.env.get(name)?.trim();
+  if (!v) return null;
+  // An "Encoding" key pasted by mistake is decoded once; the collector encodes it itself.
+  return v.includes("%") ? decodeURIComponent(v) : v;
+}
+
+const collect = {
+  fetch: withSupabase({ auth: "secret" }, async (req, ctx) => {
+    const dataGoKr = secret("DATA_GO_KR_SERVICE_KEY");
+    const ecos = secret("ECOS_API_KEY");
+    if (!dataGoKr || !ecos) {
+      return Response.json({ error: "DATA_GO_KR_SERVICE_KEY and ECOS_API_KEY must be set as function secrets" }, { status: 500 });
+    }
+    const body = (await req.json().catch(() => ({}))) as { budgetMs?: number; lanes?: LaneName[] };
+    const report = await runTick({
+      store: supabaseStore(ctx.supabaseAdmin),
+      http,
+      keys: { dataGoKr, ecos },
+      now: () => Date.now(),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      budgetMs: Math.min(Math.max(body.budgetMs ?? 90_000, 5_000), 100_000),
+      lanes: body.lanes,
+    });
+    return Response.json(report);
+  }),
+};
+
+export default collect;
