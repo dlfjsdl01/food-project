@@ -7,5 +7,14 @@
   "cases": "20 dates from public data, scored as one set",
   "model_access": "Gemini free API key (user decision 2026-12-18)",
   "judge": "codex CLI, one call at a time",
-  "approved": null
+  "approved": {
+    "date": "2026-12-19",
+    "reps": 2,
+    "models": {
+      "gemini-3.5-flash": "all 40, decides the criterion",
+      "gemini-3.8-flash": "two days, at most 20 calls a day, compared on the answers received"
+    },
+    "cost": "free tier, no spend",
+    "if_3.8_mostly_fails_or_is_not_better": "call gemini-3.5-flash first"
+  }
 }
