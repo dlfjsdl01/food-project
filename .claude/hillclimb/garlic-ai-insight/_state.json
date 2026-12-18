@@ -1,0 +1,11 @@
+{
+  "metrics": [
+    "explained/items >= 0.80",
+    "same_period/compared >= 0.95",
+    "violations == 0"
+  ],
+  "cases": "20 dates from public data, scored as one set",
+  "model_access": "Gemini free API key (user decision 2026-12-18)",
+  "judge": "codex CLI, one call at a time",
+  "approved": null
+}
