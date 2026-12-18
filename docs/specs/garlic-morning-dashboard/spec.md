@@ -7,6 +7,7 @@
 - 운영 플랫폼: [docs/decisions/platform.md](../../decisions/platform.md). 저장, 로그인, 자동 수집, 배포 위치는 이 계약을 따릅니다.
 - 화면 구성 원칙: [docs/decisions/ui-composition.md](../../decisions/ui-composition.md)
 - 용어: [GLOSSARY.md](../../../GLOSSARY.md)
+- 이후 바뀐 것: 중국 수급표는 사람이 입력하지 않고 자동으로 읽습니다. 이 스펙의 수동 입력 관련 내용은 [garlic-ai-insight](../garlic-ai-insight/spec.md)가 대신합니다.
 
 ## 사용자가 얻는 것
 
