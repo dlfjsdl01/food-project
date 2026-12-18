@@ -33,7 +33,7 @@ async function worker() {
     const t0 = Date.now();
     // An answer whose judge failed is graded again without another call to the model.
     const saved = existsSync(trace) ? (JSON.parse(readFileSync(trace, "utf8")) as Awaited<ReturnType<typeof run>>) : null;
-    if (!saved && callsLeft-- <= 0) return;
+    if (!saved && callsLeft-- <= 0) continue;
     const r = saved ?? (await run(c, model));
     const base = { prompt_id: c.id, rep, tags: c.tags, model, seconds: Math.round((Date.now() - t0) / 1000) };
     if (r.error) {
