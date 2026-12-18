@@ -12,7 +12,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { fmt, ymLabel } from "@/lib/dashboard/format";
 import type { SupplyReport } from "@/lib/dashboard/model";
-import { SUPPLY_NUMBERS, type SupplyValues, priceMonthOf } from "@/lib/supply/parse";
+import { SUPPLY_NUMBERS, type SupplyValues } from "@/lib/supply/parse";
 import { cn } from "@/lib/utils";
 import { addMonths } from "@/supabase/functions/_shared/kst.ts";
 
@@ -33,7 +33,7 @@ function valuesOf(r: SupplyEntry | undefined, meeting: string): SupplyValues {
     opening_stock: n(r?.opening_stock),
     closing_stock: n(r?.closing_stock),
     processing: n(r?.processing),
-    wholesale_price: n(r?.wholesale_price),
+    wholesale_price: r?.wholesale_price_high == null ? n(r?.wholesale_price) : `${n(r.wholesale_price)}-${n(r.wholesale_price_high)}`,
   };
 }
 
@@ -53,19 +53,18 @@ export function SupplyForm({ reports, thisMonth }: { reports: SupplyEntry[]; thi
   // after a failed save keep what was typed; otherwise start from the chosen meeting's saved values
   const values = state.values && state.values.meeting === meeting ? state.values : valuesOf(existing, meeting);
   const err = state.values && state.values.meeting === meeting ? state.errors : {};
-  const priceMonth = Number(priceMonthOf(meeting).slice(5, 7));
 
   return (
     <Card className="gap-0 py-0">
       <form action={action} key={`${meeting}:${state.version}`} noValidate>
         <div className="border-b px-4 py-3">
-          <h3 className="text-base font-semibold">새 발표</h3>
+          <h3 className="text-base font-semibold">직접 입력하거나 고치기</h3>
         </div>
         <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 p-4 min-[481px]:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="s-meeting">발표 회의</FieldLabel>
             <OptionSelect id="s-meeting" name="meeting" options={options} value={meeting} onChange={setMeeting} className="w-full" />
-            {existing ? <FieldDescription>이미 입력한 발표입니다. 저장하면 이 발표의 값을 고칩니다.</FieldDescription> : null}
+            {existing ? <FieldDescription>이미 있는 발표입니다. 저장하면 이 발표의 값을 고치고, 자동 읽기가 다시 바꾸지 않습니다.</FieldDescription> : null}
           </Field>
           <Field data-invalid={err.published_on ? true : undefined}>
             <FieldLabel htmlFor="s-published">발표일</FieldLabel>
@@ -81,13 +80,12 @@ export function SupplyForm({ reports, thisMonth }: { reports: SupplyEntry[]; thi
             <Field key={f.name} data-invalid={err[f.name] ? true : undefined}>
               <FieldLabel htmlFor={`s-${f.name}`}>{f.label}</FieldLabel>
               <div className="flex items-center gap-1.5">
-                <Input id={`s-${f.name}`} name={f.name} inputMode="decimal" defaultValue={values[f.name]} className="flex-1" aria-invalid={err[f.name] ? true : undefined} />
+                <Input id={`s-${f.name}`} name={f.name} inputMode={f.name === "wholesale_price" ? "text" : "decimal"} defaultValue={values[f.name]} className="flex-1" aria-invalid={err[f.name] ? true : undefined} />
                 <span className="text-sm whitespace-nowrap text-muted-foreground">
                   {f.unit}
-                  {f.name === "wholesale_price" ? ` (${priceMonth}월)` : ""}
                 </span>
               </div>
-              {f.name === "wholesale_price" ? <FieldDescription>발표문에 나온 가장 최근 달의 값</FieldDescription> : null}
+              {f.name === "wholesale_price" ? <FieldDescription>표에 범위로 나오면 9-10처럼 적습니다. 숫자 하나면 최근 달의 값으로 봅니다.</FieldDescription> : null}
               {err[f.name] ? <FieldError>{err[f.name]}</FieldError> : null}
             </Field>
           ))}

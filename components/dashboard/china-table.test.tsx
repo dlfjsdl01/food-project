@@ -29,6 +29,8 @@ function regions() {
     totals: [],
     chartImports: [],
     supply: [],
+        supplyNotices: [],
+        insight: null,
     ym: null,
     country: null,
   };

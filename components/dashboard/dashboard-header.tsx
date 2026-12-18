@@ -45,7 +45,7 @@ export function DashboardHeader({ greeting, date, latest, cmp, query }: { greeti
         </Tabs>
         <nav className="flex items-center gap-1">
           <Link href="/supply" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <span className="max-[480px]:hidden">중국 </span>수급표 입력
+            <span className="max-[480px]:hidden">중국 </span>수급표
           </Link>
           <form action={signOut}>
             <Button type="submit" variant="ghost" size="sm">

@@ -28,6 +28,13 @@ describe("supply sheet input", () => {
     expect(parseSupply({ ...filled, processing: " " }).row?.processing).toBeNull();
   });
 
+  it("takes the sheet's price range, and works out which year the newest forecast is for", () => {
+    for (const typed of ["9-10", "9 – 10", "9~10"])
+      expect(parseSupply({ ...filled, wholesale_price: typed }).row).toMatchObject({ wholesale_price: 9, wholesale_price_high: 10, price_month: null, forecast_year: 2027 });
+    expect(parseSupply({ ...filled, meeting: "2026-09" }).row).toMatchObject({ wholesale_price: 8.61, wholesale_price_high: null, forecast_year: 2026 });
+    expect(parseSupply({ ...filled, wholesale_price: "10-9" }).errors.wholesale_price).toBeDefined();
+  });
+
   it("refuses links that are not web pages, missing dates, and words in number boxes", () => {
     const { row, errors } = parseSupply({ ...filled, source_url: "javascript:alert(1)", published_on: "", exports: "많음" });
     expect(row).toBeNull();

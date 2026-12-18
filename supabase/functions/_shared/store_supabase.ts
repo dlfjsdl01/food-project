@@ -2,7 +2,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Api, Job, LaneName, NewJob, Store } from "./collector.ts";
+import type { InsightRow, Job, LaneName, NewJob, Store } from "./collector.ts";
+import { latestDataDate, loadInsightRows } from "./insight_source.ts";
 
 function check<T>(res: { data: T; error: { message: string } | null }, what: string): T {
   if (res.error) throw new Error(`${what}: ${res.error.message}`);
@@ -46,7 +47,7 @@ export function supabaseStore(db: SupabaseClient): Store {
     async fail(job, error, runAfter, final) {
       await updateJob(job, { status: final ? "failed" : "pending", last_error: error, run_after: runAfter.toISOString() });
     },
-    async bumpUsage(api: Api, day: string, calls: number) {
+    async bumpUsage(api, day, calls) {
       return check(await db.rpc("bump_api_usage", { p_api: api, p_day: day, p_calls: calls }), "bump_api_usage") as number;
     },
     async getState<T>(key: string) {
@@ -109,6 +110,34 @@ export function supabaseStore(db: SupabaseClient): Store {
         "read customs_months",
       ) as { ym: string }[];
       return rows[0]?.ym ?? null;
+    },
+
+    async supplyMeetings() {
+      const rows = check(await db.from("china_supply_reports").select("meeting"), "read china_supply_reports") as { meeting: string }[];
+      return new Set(rows.map((r) => r.meeting));
+    },
+    async noteSupplySheet(n) {
+      check(
+        await db
+          .from("china_supply_notices")
+          .upsert({ meeting: n.meeting, published_on: n.publishedOn, source_url: n.url }, { onConflict: "meeting", ignoreDuplicates: true }),
+        "write china_supply_notices",
+      );
+    },
+    async addSupplyReport(row) {
+      check(await db.from("china_supply_reports").upsert(row, { onConflict: "meeting", ignoreDuplicates: true }), "write china_supply_reports");
+    },
+
+    async insightRows() {
+      const date = await latestDataDate(db);
+      return date ? loadInsightRows(db, date) : null;
+    },
+    async insightFor(dataDate) {
+      const rows = check(await db.from("insights").select("data_date,kind,headline,points,used,model").eq("data_date", dataDate).limit(1), "read insights") as InsightRow[];
+      return rows[0] ?? null;
+    },
+    async saveInsight(row) {
+      check(await db.from("insights").upsert({ ...row, made_at: new Date().toISOString() }, { onConflict: "data_date" }), "write insights");
     },
   };
 }

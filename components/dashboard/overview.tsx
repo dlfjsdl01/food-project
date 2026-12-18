@@ -59,9 +59,9 @@ export function SupplyCard({ supply }: { supply: SupplyView | null }) {
       {supply ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-            <h3 className="text-base font-semibold">{supply.meeting} 발표</h3>
-            <AsOf>
-              발표 {supply.publishedOn} · 입력 {supply.enteredOn}
+            <h3 className="text-base font-semibold">{supply.meeting} 발표{supply.forecast ? ` · ${supply.forecast}` : ""}</h3>
+            <AsOf className="whitespace-normal">
+              발표 {supply.publishedOn} · {supply.origin}
             </AsOf>
           </div>
           <div className="grid grid-cols-2 min-[481px]:grid-cols-3 min-[1001px]:grid-cols-5">
@@ -94,7 +94,7 @@ export function SupplyCard({ supply }: { supply: SupplyView | null }) {
           </div>
         </>
       ) : (
-        <p className="px-4 py-6 text-center text-base text-muted-foreground">아직 입력한 중국 수급표가 없습니다.</p>
+        <p className="px-4 py-6 text-center text-base text-muted-foreground">아직 중국 수급표 자료가 없습니다.</p>
       )}
     </Card>
   );

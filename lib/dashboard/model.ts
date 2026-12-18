@@ -13,9 +13,12 @@ import {
   REGIONS,
   type RegionKey,
 } from "@/supabase/functions/_shared/catalog.ts";
+import { type Change, baselineFor, change, latestOnOrBefore } from "@/supabase/functions/_shared/compare.ts";
 import { addDays, addMonths, lastWeekday, monthOf } from "@/supabase/functions/_shared/kst.ts";
 
 import { fmt, greeting, isIsoDay, joinAnd, md, ymLabel, ymd } from "./format";
+
+export { type Change, baselineFor, change };
 
 // ───────────── input rows ─────────────
 
@@ -60,11 +63,19 @@ export type SupplyReport = {
   opening_stock: number | null;
   closing_stock: number | null;
   processing: number | null;
+  /** 위안/kg; the low end when wholesale_price_high is set. */
   wholesale_price: number | null;
+  wholesale_price_high: number | null;
   price_month: string | null;
+  /** Read by the collector, or saved by a person. */
+  source: "auto" | "manual";
+  forecast_year: number | null;
   created_at: string;
   updated_at: string;
 };
+
+export type InsightRow = { data_date: string; kind: "ai" | "fallback"; headline: string; points: { change: string; meaning: string }[] };
+export type SupplyNoticeRow = { meeting: string; published_on: string };
 
 export type DashboardInput = {
   /** Today in Korea. */
@@ -93,6 +104,9 @@ export type DashboardInput = {
   /** China's 깐마늘 and 냉동 마늘 rows over the chart range. */
   chartImports: CustomsRow[];
   supply: SupplyReport[];
+  /** Sheets the ministry has posted, read or not. */
+  supplyNotices: SupplyNoticeRow[];
+  insight: InsightRow | null;
   ym: string | null;
   country: string | null;
 };
@@ -104,33 +118,6 @@ export const CMP: Record<CmpKey, { days: number; toggle: string; header: string 
   w1: { days: 7, toggle: "전주 대비", header: "전주 대비" },
   y1: { days: 365, toggle: "전년 같은 날", header: "전년 같은 날 대비" },
 };
-
-export type Change = { dir: "up" | "down" | "flat"; text: string };
-
-/** Percentage change with one decimal; under 0.05% either way is flat. */
-export function change(now: number | null | undefined, base: number | null | undefined): Change | null {
-  if (now == null || base == null || base === 0) return null;
-  const p = ((now - base) / base) * 100;
-  if (Math.abs(p) < 0.05) return { dir: "flat", text: "– 0.0%" };
-  return { dir: p > 0 ? "up" : "down", text: `${p > 0 ? "▲" : "▼"} ${fmt(Math.abs(p), 1)}%` };
-}
-
-type Dated = { date: string };
-
-/** The last point on or before a date; points must be sorted by date. */
-export function latestOnOrBefore<T extends Dated>(points: T[], date: string): T | null {
-  let found: T | null = null;
-  for (const p of points) {
-    if (p.date > date) break;
-    found = p;
-  }
-  return found;
-}
-
-/** The value to compare with: the closest point on or before `days` before the reference point's own date. */
-export function baselineFor<T extends Dated>(points: T[], refDate: string, days: number): T | null {
-  return latestOnOrBefore(points, addDays(refDate, -days));
-}
 
 /** The reference date from the address bar: a real date no later than the latest data, or the latest. */
 export function pickDate(param: string | undefined, latest: string): string {
@@ -219,7 +206,9 @@ export type Kpi = { label: string; value: string | null; unit: string; sub: stri
 export type Freshness = { label: string; value: string; late: boolean };
 export type ChartSeries = { title: string; unit: string; monthly: boolean; points: { date: string; value: number }[] };
 export type SupplyCell = { label: string; value: string | null; unit: string; sub: string | null; change?: Change | null };
-export type SupplyView = { meetingYm: string; meeting: string; publishedOn: string; enteredOn: string; cells: SupplyCell[] };
+export type SupplyView = { meetingYm: string; meeting: string; publishedOn: string; forecast: string | null; origin: string; cells: SupplyCell[] };
+
+export type InsightView = { headline: string; points: InsightRow["points"]; byAi: boolean; asOf: string };
 
 export type DashboardView = {
   greeting: string;
@@ -243,6 +232,7 @@ export type DashboardView = {
     total: ImportRow | null;
   };
   supply: SupplyView | null;
+  insight: InsightView | null;
 };
 
 // ───────────── builders ─────────────
@@ -270,6 +260,7 @@ export function buildDashboard(input: DashboardInput): DashboardView {
       charts: [],
       imports: { selected: null, options: [], countries: [], country: "all", rows: [], total: null },
       supply: null,
+      insight: null,
     };
   }
 
@@ -311,6 +302,9 @@ export function buildDashboard(input: DashboardInput): DashboardView {
   }
   if (fxLate) alerts.push(`환율은 ${md(lastWeekday(date))} 값이 아직 없어 ${cny ? `${md(cny.date)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
 
+  const unread = date === input.latest ? input.supplyNotices.filter((n) => !input.supply.some((r) => r.meeting === n.meeting)).sort((a, b) => (a.meeting < b.meeting ? 1 : -1))[0] : undefined;
+  if (unread) alerts.push(`중국 수급표 새 발표(${ymLabel(unread.meeting)})를 아직 읽지 못했습니다.${supply ? " 지난 발표 값을 보여 드립니다." : ""}`);
+
   const chinaDate = china.reduce<string | null>((m, r) => (r.date && (!m || r.date > m) ? r.date : m), null);
   const freshness: Freshness[] = [
     {
@@ -321,7 +315,7 @@ export function buildDashboard(input: DashboardInput): DashboardView {
     { label: "전국 도매시장 거래가 (aT)", value: atDate ? `${md(atDate)}${atLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: atLate },
     { label: "도·소매 조사 가격 (KAMIS)", value: kamisDate ? `${md(kamisDate)}${kamisLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: kamisLate },
     { label: "수입 통계 (관세청)", value: months.shown ? `${ymLabel(months.shown)}분${months.late ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: months.late },
-    { label: "중국 수급표", value: supply ? `${ymLabel(supply.meetingYm)} 발표` : "입력 없음", late: false },
+    { label: "중국 수급표", value: supply ? `${ymLabel(supply.meetingYm)} 발표${unread ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: !!unread },
     { label: "환율", value: cny ? `${md(cny.date)}${fxLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: fxLate },
   ];
 
@@ -341,6 +335,9 @@ export function buildDashboard(input: DashboardInput): DashboardView {
       ...imports,
     },
     supply,
+    insight: input.insight
+      ? { headline: input.insight.headline, points: input.insight.points, byAi: input.insight.kind === "ai", asOf: `${md(input.insight.data_date)}까지의 자료` }
+      : null,
   };
 }
 
@@ -668,12 +665,14 @@ function buildSupply(input: DashboardInput): SupplyView | null {
   const n = (v: number | null) => (v == null ? null : Number(v));
   const cny = rateOn(input.fx, "CNY", input.date);
   const exportDiff = previous && n(previous.exports) != null && n(r.exports) != null ? n(r.exports)! - n(previous.exports)! : null;
+  const price = [n(r.wholesale_price), n(r.wholesale_price_high)].filter((v): v is number => v != null);
   const priceMonth = r.price_month ? `${Number(r.price_month.slice(5, 7))}월` : null;
   return {
     meetingYm: r.meeting,
     meeting: `${ymLabel(r.meeting)} 회의`,
     publishedOn: ymd(r.published_on),
-    enteredOn: ymd(kstDay(r.created_at)),
+    forecast: r.forecast_year == null ? null : `${r.forecast_year}년 전망`,
+    origin: r.source === "auto" ? "원문에서 자동으로 읽음" : `${ymd(kstDay(r.updated_at))} 직접 입력`,
     cells: [
       { label: "재배면적", value: n(r.planted_area) == null ? null : fmt(n(r.planted_area)!), unit: "만 무", sub: n(r.planted_area) == null ? null : `약 ${fmt(n(r.planted_area)! / 15, 1)}만 헥타르 (1무 ≈ 667㎡)` },
       { label: "생산량", value: n(r.production) == null ? null : fmt(n(r.production)!), unit: "만 톤", sub: n(r.yield_per_mu) == null ? null : `1무당 ${fmt(n(r.yield_per_mu)!, 2)}톤 수확` },
@@ -692,9 +691,9 @@ function buildSupply(input: DashboardInput): SupplyView | null {
       },
       {
         label: `전국 도매 평균가${priceMonth ? ` (${priceMonth})` : ""}`,
-        value: n(r.wholesale_price) == null ? null : fmt(n(r.wholesale_price)!, 2),
+        value: price.length ? price.map((v) => fmt(v, v % 1 ? 2 : 0)).join("–") : null,
         unit: "위안/kg",
-        sub: n(r.wholesale_price) != null && cny ? `약 ${fmt(round(n(r.wholesale_price)! * cny.krw))}원/kg` : null,
+        sub: price.length && cny ? `약 ${price.map((v) => fmt(round(v * cny.krw))).join("–")}원/kg` : null,
       },
     ],
   };
