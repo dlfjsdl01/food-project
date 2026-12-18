@@ -75,13 +75,13 @@ describe("reference date", () => {
   });
 
   it("greets with today's morning and the reference date, or names the past day being viewed", () => {
-    expect(greeting("2026-12-18", "2026-12-17", "2026-12-17")).toBe("2026년 12월 18일 (금) 아침 · 12월 17일까지의 자료");
-    expect(greeting("2026-12-18", "2025-03-02", "2026-12-17")).toBe("2025년 3월 2일 자료를 보고 있습니다 (월요일 아침 화면)");
+    expect(greeting("2026-12-18", "2026-12-17", "2026-12-17")).toBe("2026년 12월 18일(금) 아침 · 12월 17일(목)까지의 자료");
+    expect(greeting("2026-12-18", "2025-03-02", "2026-12-17")).toBe("2025년 3월 2일(일) 자료를 보고 있습니다");
   });
 
   it("shows no data for a day before 2024-01-01", () => {
     const view = buildDashboard(input({ date: "2023-06-03" }));
-    expect(view).toMatchObject({ beforeRecord: true, greeting: "2023년 6월 3일 자료를 찾고 있습니다", china: [], kpis: [] });
+    expect(view).toMatchObject({ beforeRecord: true, greeting: "2023년 6월 3일(토) 자료를 찾고 있습니다", china: [], kpis: [] });
   });
 });
 
@@ -115,9 +115,9 @@ describe("China origin prices", () => {
     expect(fengxian).toMatchObject({ date: "2026-12-15", late: true });
     expect(fengxian.grades.ybhj).toMatchObject({ kind: "price", date: "2026-12-15", late: true });
     expect(view.china.find((r) => r.key === "jinxiang")!.late).toBe(false);
-    expect(view.alerts[0]).toBe("大蒜网에 펑현(丰县)의 12월 17일 시세가 올라오지 않아, 마지막으로 받은 12월 15일 값을 보여 드립니다.");
+    expect(view.alerts[0]).toBe("大蒜网에 펑현(丰县)의 12월 17일(목) 시세가 올라오지 않아, 마지막으로 받은 12월 15일(화) 값을 보여 드립니다.");
     expect(view.alerts).toHaveLength(1 + 3); // China, plus aT, KAMIS and customs, which have no rows in this fixture
-    expect(view.freshness[0]).toEqual({ label: "중국 산지 시세 (大蒜网)", value: "12월 17일 · 1곳 늦음", late: true });
+    expect(view.freshness[0]).toEqual({ label: "중국 산지 시세 (大蒜网)", value: "12월 17일(목) · 1곳은 새 자료 아직 없음", late: true });
   });
 });
 
@@ -169,7 +169,7 @@ describe("aT settlements", () => {
       }),
     );
     expect(view.at[0]).toMatchObject({ kind: "trade", date: "2026-12-17", late: true, tons: 38.2 });
-    expect(view.freshness[1]).toMatchObject({ label: "도매시장 정산 (aT)", late: true });
+    expect(view.freshness[1]).toMatchObject({ label: "전국 도매시장 거래가 (aT)", late: true });
   });
 });
 
@@ -318,7 +318,7 @@ describe("China supply reports", () => {
   it("shows the report published by the reference day, with the year-end stock change and the export difference", () => {
     const reports = [report("2026-12", "2026-12-20", 341), report("2026-09", "2026-09-22", 338), report("2026-06", "2026-06-23", 353)];
     const view = buildDashboard(input({ supply: reports }));
-    expect(view.supply).toMatchObject({ meeting: "2026년 9월 회의", publishedOn: "2026-09-22", enteredOn: "2026-10-10" });
+    expect(view.supply).toMatchObject({ meeting: "2026년 9월 회의", publishedOn: "2026년 9월 22일(화)", enteredOn: "2026년 10월 10일(토)" });
     const cells = Object.fromEntries(view.supply!.cells.map((c) => [c.label.split(" ")[0], c]));
     expect(cells["연말"].change).toEqual({ dir: "up", text: "▲ 13.5%" });
     expect(cells["수출량"].sub).toBe("직전 발표보다 15만 톤 적음");

@@ -6,7 +6,7 @@ import { Fragment, useState } from "react";
 
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fmt, md } from "@/lib/dashboard/format";
+import { fmt, md, mdPlain, weekday } from "@/lib/dashboard/format";
 import type { ChinaCell, ChinaRegion } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 import { GRADES, type GradeKey } from "@/supabase/functions/_shared/catalog.ts";
@@ -20,7 +20,7 @@ const WIDE_ONLY = "max-[480px]:hidden";
 const CELL = "px-3 py-2.5 max-[480px]:px-[7px]";
 
 function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="text-xs text-muted-foreground">–</span>;
+  if (values.length < 2) return <span className="text-sm text-muted-foreground">–</span>;
   const w = 84;
   const h = 22;
   const min = Math.min(...values);
@@ -38,11 +38,12 @@ function DateMark({ date, late }: { date: string | null; late: boolean }) {
   if (!date) return <AsOf late={late}>자료 없음</AsOf>;
   return (
     <AsOf late={late}>
-      {md(date)}
+      {mdPlain(date)}
+      <span className="max-[480px]:block">({weekday(date)})</span>
       {late ? (
         <>
           <span className="max-[480px]:hidden"> · </span>
-          <span className="max-[480px]:block">늦음</span>
+          <span className="max-[480px]:block">새 자료 없음</span>
         </>
       ) : null}
     </AsOf>
@@ -51,26 +52,26 @@ function DateMark({ date, late }: { date: string | null; late: boolean }) {
 
 function DetailItem({ grade, cell }: { grade: (typeof GRADES)[number]; cell: ChinaCell }) {
   return (
-    <div className="rounded-md border bg-card px-2.5 py-2 text-xs whitespace-normal">
+    <div className="rounded-md border bg-card px-2.5 py-2 text-sm whitespace-normal">
       <span className="text-muted-foreground">
         {grade.ko} {grade.cn}
       </span>
       {cell.kind === "price" ? (
         <>
-          <b className="my-0.5 block text-[13px] font-semibold tabular-nums">
-            {fmt(cell.low, 2)}–{fmt(cell.high, 2)} 元/斤
+          <b className="my-0.5 block text-base font-semibold tabular-nums">
+            {fmt(cell.low, 2)}–{fmt(cell.high, 2)} 위안/근
           </b>
           <span className="tabular-nums">
             {cell.krwPerKg == null ? "–" : `${fmt(cell.krwPerKg)}원/kg`} · <ChangeText change={cell.change} />
           </span>
           {cell.late ? (
             <span className="mt-0.5 block">
-              <AsOf late>{md(cell.date)} · 늦음</AsOf>
+              <AsOf late>{md(cell.date)} · 새 자료 없음</AsOf>
             </span>
           ) : null}
         </>
       ) : (
-        <b className="my-0.5 block text-[13px] font-semibold text-muted-foreground">시세 없음</b>
+        <b className="my-0.5 block text-base font-semibold text-muted-foreground">시세 없음</b>
       )}
     </div>
   );
@@ -90,8 +91,8 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
 
   return (
     <section className="mb-7">
-      <SectionHead title="중국 산지 시세" description="大蒜网 산지별 일일 시세 · 원화는 그날 원/위안 환율로 환산 (1斤 = 0.5kg)">
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <SectionHead title="중국 산지 시세" description="중국 마늘 시세 사이트(大蒜网)의 산지별 하루 시세입니다. 원화는 그날 환율로 바꾼 값이고, 1근(斤)은 500g입니다.">
+        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
           등급
           <OptionSelect options={GRADE_OPTIONS} value={grade} onChange={(v) => setGrade(v as GradeKey)} label="등급" />
         </label>
@@ -100,12 +101,12 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className={cn(CELL, "text-xs text-muted-foreground")}>산지</TableHead>
-              <TableHead className={cn(CELL, WIDE_ONLY, "text-right text-xs text-muted-foreground")}>가격 (元/斤)</TableHead>
-              <TableHead className={cn(CELL, "text-right text-xs text-muted-foreground")}>원/kg</TableHead>
-              <TableHead className={cn(CELL, "text-right text-xs text-muted-foreground")}>{cmpHeader}</TableHead>
-              <TableHead className={cn(CELL, WIDE_ONLY, "text-xs text-muted-foreground")}>최근 30일</TableHead>
-              <TableHead className={cn(CELL, "text-xs text-muted-foreground")}>기준일</TableHead>
+              <TableHead className={cn(CELL, "text-sm text-muted-foreground")}>산지</TableHead>
+              <TableHead className={cn(CELL, WIDE_ONLY, "text-right text-sm text-muted-foreground")}>가격 (위안/근)</TableHead>
+              <TableHead className={cn(CELL, "text-right text-sm text-muted-foreground")}>원화 (원/kg)</TableHead>
+              <TableHead className={cn(CELL, "text-right text-sm text-muted-foreground")}>{cmpHeader}</TableHead>
+              <TableHead className={cn(CELL, WIDE_ONLY, "text-sm text-muted-foreground")}>최근 30일</TableHead>
+              <TableHead className={cn(CELL, "text-sm text-muted-foreground")}>기준일</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
@@ -122,11 +123,11 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
                         aria-expanded={expanded}
                         aria-controls={id}
                         onClick={() => toggle(r.key)}
-                        className="inline-flex items-center gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                        className="inline-flex min-h-11 items-center gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform", expanded && "rotate-90")} />
+                        <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} aria-hidden className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-90")} />
                         {r.ko}
-                        <span className="text-xs text-muted-foreground max-[480px]:hidden">{r.cn}</span>
+                        <span className="text-sm text-muted-foreground max-[480px]:hidden">{r.cn}</span>
                       </button>
                     </TableCell>
                     {cell.kind === "price" ? (
@@ -148,7 +149,8 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
                     ) : (
                       <>
                         <TableCell colSpan={3} className={cn(CELL, "text-right whitespace-normal text-muted-foreground")}>
-                          이 산지는 {gradeName} 시세를 올리지 않습니다
+                          <span className="max-[480px]:hidden">이 산지는 {gradeName} 시세를 올리지 않습니다</span>
+                          <span className="min-[481px]:hidden">이 등급 시세 없음</span>
                         </TableCell>
                         <TableCell className={cn(CELL, WIDE_ONLY)} />
                         <TableCell className={CELL}>
@@ -171,7 +173,7 @@ export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmp
             })}
           </TableBody>
         </Table>
-        <div className="border-t px-3 py-2.5 text-xs text-muted-foreground">산지 이름을 누르면 그 산지의 모든 등급 시세를 볼 수 있습니다.</div>
+        <div className="border-t px-3 py-2.5 text-sm text-muted-foreground">산지 이름을 누르면 그 산지의 모든 등급 시세를 볼 수 있습니다.</div>
       </Card>
     </section>
   );

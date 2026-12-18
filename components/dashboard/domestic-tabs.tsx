@@ -9,15 +9,16 @@ import type { AtRow, KamisCell, KamisRow } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
 import { AsOf, ChangeText, SectionHead } from "./marks";
+import { SwipeHint } from "./swipe-hint";
 
 const CELL = "px-3 py-2.5";
-const HEAD = cn(CELL, "text-xs text-muted-foreground");
+const HEAD = cn(CELL, "text-sm text-muted-foreground");
 
 function late(date: string | null, isLate: boolean) {
   return (
     <AsOf late={isLate}>
       {date ? md(date) : "자료 없음"}
-      {isLate ? " · 늦음" : ""}
+      {isLate ? " · 새 자료 없음" : ""}
     </AsOf>
   );
 }
@@ -35,16 +36,17 @@ function kamisCell(c: KamisCell | null) {
 export function DomesticTabs({ at, kamis, cmpHeader }: { at: AtRow[]; kamis: KamisRow[]; cmpHeader: string }) {
   return (
     <section className="mb-7">
-      <SectionHead title="국내 시세" description="전국 공영도매시장 정산 결과와 KAMIS 도·소매 조사 가격" />
+      <SectionHead title="국내 시세" description="전국 공영도매시장에서 실제 거래된 가격(aT)과, 농산물유통정보(KAMIS)가 조사한 도매·소매 가격입니다." />
+      <SwipeHint />
       <Card className="gap-0 py-0">
         <Tabs defaultValue="at" className="gap-0">
           <div className="overflow-x-auto border-b px-2">
             <TabsList variant="line" className="h-10">
-              <TabsTrigger value="at" className="px-3 text-[13px]">
-                도매시장 정산 (aT)
+              <TabsTrigger value="at" className="px-3 text-base">
+                도매시장 거래가 (aT)
               </TabsTrigger>
-              <TabsTrigger value="kamis" className="px-3 text-[13px]">
-                도·소매 가격 (KAMIS)
+              <TabsTrigger value="kamis" className="px-3 text-base">
+                도·소매 조사 가격 (KAMIS)
               </TabsTrigger>
             </TabsList>
           </div>
@@ -89,7 +91,7 @@ export function DomesticTabs({ at, kamis, cmpHeader }: { at: AtRow[]; kamis: Kam
                 ))}
               </TableBody>
             </Table>
-            <div className="border-t px-3 py-2.5 text-xs text-muted-foreground">평균가는 거래량으로 가중한 값입니다. 원산지는 경매 기록의 산지 정보로 나눴습니다.</div>
+            <div className="border-t px-3 py-2.5 text-sm text-muted-foreground">평균가는 많이 거래된 가격에 더 큰 비중을 두어 낸 평균입니다. 원산지는 경매 기록에 적힌 산지입니다.</div>
           </TabsContent>
           <TabsContent value="kamis">
             <Table>
@@ -124,7 +126,7 @@ export function DomesticTabs({ at, kamis, cmpHeader }: { at: AtRow[]; kamis: Kam
                 )}
               </TableBody>
             </Table>
-            <div className="border-t px-3 py-2.5 text-xs text-muted-foreground">KAMIS가 원래 단위로 공시한 값이고, 괄호 안은 kg당 값입니다.</div>
+            <div className="border-t px-3 py-2.5 text-sm text-muted-foreground">KAMIS가 발표한 단위 그대로의 가격이고, 괄호 안은 1kg당 가격입니다.</div>
           </TabsContent>
         </Tabs>
       </Card>

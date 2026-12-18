@@ -59,7 +59,7 @@ export function SupplyForm({ reports, thisMonth }: { reports: SupplyEntry[]; thi
     <Card className="gap-0 py-0">
       <form action={action} key={`${meeting}:${state.version}`} noValidate>
         <div className="border-b px-4 py-3">
-          <h3 className="text-sm font-semibold">새 발표</h3>
+          <h3 className="text-base font-semibold">새 발표</h3>
         </div>
         <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 p-4 min-[481px]:grid-cols-2">
           <Field>
@@ -82,7 +82,7 @@ export function SupplyForm({ reports, thisMonth }: { reports: SupplyEntry[]; thi
               <FieldLabel htmlFor={`s-${f.name}`}>{f.label}</FieldLabel>
               <div className="flex items-center gap-1.5">
                 <Input id={`s-${f.name}`} name={f.name} inputMode="decimal" defaultValue={values[f.name]} className="flex-1" aria-invalid={err[f.name] ? true : undefined} />
-                <span className="text-xs whitespace-nowrap text-muted-foreground">
+                <span className="text-sm whitespace-nowrap text-muted-foreground">
                   {f.unit}
                   {f.name === "wholesale_price" ? ` (${priceMonth}월)` : ""}
                 </span>
@@ -94,7 +94,7 @@ export function SupplyForm({ reports, thisMonth }: { reports: SupplyEntry[]; thi
         </div>
         <div className={cn("flex items-center justify-end gap-2 border-t px-4 py-3", state.error && "justify-between")}>
           {state.error ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {state.error}
             </p>
           ) : null}

@@ -34,7 +34,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
   const backHref = query.cmp ? `/?cmp=${query.cmp}` : "/";
 
   return (
-    <main className="mx-auto w-full max-w-[1120px] px-3 py-4 text-sm sm:px-6">
+    <main className="mx-auto w-full max-w-[1120px] px-3 py-4 text-base sm:px-6">
       <DashboardHeader greeting={view.greeting} date={view.date} latest={view.latest} cmp={view.cmp} query={query} />
       {view.beforeRecord ? (
         <Empty className="border">

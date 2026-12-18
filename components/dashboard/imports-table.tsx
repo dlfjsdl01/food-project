@@ -9,10 +9,11 @@ import { cn } from "@/lib/utils";
 
 import { ChangeText, SectionHead } from "./marks";
 import { OptionSelect } from "./option-select";
+import { SwipeHint } from "./swipe-hint";
 import { type DashboardQuery, useDashboardUrl } from "./use-dashboard-url";
 
 const CELL = "px-3 py-2.5";
-const HEAD = cn(CELL, "text-xs text-muted-foreground");
+const HEAD = cn(CELL, "text-sm text-muted-foreground");
 
 function Row({ r, total }: { r: ImportRow; total?: boolean }) {
   return (
@@ -42,7 +43,7 @@ export function ImportsTable({ imports, query }: { imports: DashboardView["impor
   const countryOptions = [{ value: "all", label: "모든 수출국" }, ...imports.countries.map((c) => ({ value: c.code, label: c.name }))];
   return (
     <section className="mb-7">
-      <SectionHead title="한국 마늘 수입" description="관세청 수출입무역통계 · 매달 15일쯤 전달 자료가 확정됩니다 · 금액은 CIF 기준">
+      <SectionHead title="한국 마늘 수입" description="관세청 수출입 통계입니다. 매달 15일쯤 지난달 자료가 확정됩니다. 금액은 운임과 보험료를 포함한 도착 가격(CIF)입니다.">
         {imports.selected ? (
           <div className="flex flex-wrap items-center gap-2">
             <OptionSelect
@@ -55,6 +56,7 @@ export function ImportsTable({ imports, query }: { imports: DashboardView["impor
           </div>
         ) : null}
       </SectionHead>
+      <SwipeHint />
       <Card className={cn("gap-0 py-0 transition-opacity", pending && "opacity-60")}>
         <Table>
           <TableHeader>
@@ -63,9 +65,9 @@ export function ImportsTable({ imports, query }: { imports: DashboardView["impor
               <TableHead className={HEAD}>품목</TableHead>
               <TableHead className={cn(HEAD, "text-right")}>수입량</TableHead>
               <TableHead className={cn(HEAD, "text-right")}>수입 금액</TableHead>
-              <TableHead className={cn(HEAD, "text-right")}>단가 (달러/kg)</TableHead>
-              <TableHead className={cn(HEAD, "text-right")}>단가 (원/kg)</TableHead>
-              <TableHead className={cn(HEAD, "text-right")}>전년 같은 달 대비 수입량</TableHead>
+              <TableHead className={cn(HEAD, "text-right")}>1kg당 가격 (달러)</TableHead>
+              <TableHead className={cn(HEAD, "text-right")}>1kg당 가격 (원)</TableHead>
+              <TableHead className={cn(HEAD, "text-right")}>작년 같은 달보다 수입량</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">

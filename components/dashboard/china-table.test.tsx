@@ -55,7 +55,7 @@ describe("China origin table", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(detail).toBeVisible();
-    expect(within(detail).getByText("1.20–1.30 元/斤")).toBeInTheDocument();
+    expect(within(detail).getByText("1.20–1.30 위안/근")).toBeInTheDocument();
     expect(within(detail).getAllByText("시세 없음")).toHaveLength(3);
 
     await user.click(toggle);
