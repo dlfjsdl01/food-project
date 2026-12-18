@@ -10,7 +10,7 @@ export const SUPPLY_NUMBERS = [
   { name: "opening_stock", label: "연초 재고", unit: "만 톤" },
   { name: "closing_stock", label: "연말 재고", unit: "만 톤" },
   { name: "processing", label: "가공 소비량", unit: "만 톤" },
-  { name: "wholesale_price", label: "전국 도매 평균가", unit: "元/kg" },
+  { name: "wholesale_price", label: "전국 도매 평균가", unit: "위안/kg" },
 ] as const;
 
 export type SupplyNumberName = (typeof SUPPLY_NUMBERS)[number]["name"];

@@ -21,20 +21,20 @@ export function ChangeText({ change, suffix, className }: { change: Change | nul
 }
 
 /** The date a value is from; late values are marked in the warning colour. */
-export function AsOf({ children, late }: { children: React.ReactNode; late?: boolean }) {
-  return <span className={cn("text-[11px] whitespace-nowrap text-muted-foreground", late && "font-medium text-destructive")}>{children}</span>;
+export function AsOf({ children, late, className }: { children: React.ReactNode; late?: boolean; className?: string }) {
+  return <span className={cn("text-sm whitespace-nowrap text-muted-foreground", late && "font-medium text-destructive", className)}>{children}</span>;
 }
 
 export function Unit({ children }: { children: React.ReactNode }) {
-  return <small className="ml-0.5 text-xs font-medium text-muted-foreground">{children}</small>;
+  return <small className="ml-0.5 text-sm font-medium text-muted-foreground">{children}</small>;
 }
 
 export function SectionHead({ title, description, children }: { title: string; description?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
       <div>
-        <h2 className="text-base font-semibold">{title}</h2>
-        {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {children}
     </div>

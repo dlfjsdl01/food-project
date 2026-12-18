@@ -18,14 +18,14 @@ export function DashboardHeader({ greeting, date, latest, cmp, query }: { greeti
   return (
     <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pt-2 pb-4">
       <div className="flex flex-col gap-0.5">
-        <h1 className="text-lg font-semibold tracking-tight">마늘 모니터링 시스템</h1>
-        <p className="text-[13px] text-muted-foreground">{greeting}</p>
+        <h1 className="text-xl font-semibold tracking-tight">마늘 모니터링 시스템</h1>
+        <p className="text-base text-muted-foreground">{greeting}</p>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         <Input
           type="date"
           aria-label="기준일"
-          className="h-8 w-auto flex-1 sm:flex-none"
+          className="w-auto flex-1 sm:flex-none"
           min={PICKER_MIN}
           max={latest}
           value={date}
@@ -37,7 +37,7 @@ export function DashboardHeader({ greeting, date, latest, cmp, query }: { greeti
         <Tabs value={cmp} onValueChange={(v) => go({ cmp: v === "d1" ? undefined : String(v) })} className="w-full sm:w-auto">
           <TabsList aria-label="비교 기준" className="w-full sm:w-auto">
             {(Object.keys(CMP) as CmpKey[]).map((k) => (
-              <TabsTrigger key={k} value={k} className="text-xs">
+              <TabsTrigger key={k} value={k}>
                 {CMP[k].toggle}
               </TabsTrigger>
             ))}

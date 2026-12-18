@@ -300,10 +300,10 @@ export function buildDashboard(input: DashboardInput): DashboardView {
   if (silent.length) alerts.push(`${regionNames(silent)}의 시세는 최근 30일 동안 大蒜网에 올라오지 않았습니다.`);
   const atDate = at.find((r) => r.date)?.date ?? null;
   const atLate = at.some((r) => r.late);
-  if (atLate) alerts.push(`도매시장 정산(aT)은 ${md(date)} 자료가 아직 다 들어오지 않아 ${atDate ? `${md(atDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
+  if (atLate) alerts.push(`전국 도매시장 거래가(aT)는 ${md(date)} 자료가 아직 다 들어오지 않아 ${atDate ? `${md(atDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
   const kamisDate = kamis.find((r) => r.date)?.date ?? null;
   const kamisLate = kamis.length === 0 || kamis.some((r) => r.late);
-  if (kamisLate) alerts.push(`KAMIS는 ${md(lastWeekday(date))} 공시가 늦어 ${kamisDate ? `${md(kamisDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
+  if (kamisLate) alerts.push(`도·소매 조사 가격(KAMIS)은 ${md(lastWeekday(date))} 공시가 늦어 ${kamisDate ? `${md(kamisDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
   if (months.late) {
     alerts.push(
       `관세청 수입 통계는 ${ymLabel(months.expected)}분이 아직 확정되지 않아 ${months.shown ? `${ymLabel(months.shown)}분을 보여 드립니다.` : "보여 드릴 달이 없습니다."}`,
@@ -315,14 +315,14 @@ export function buildDashboard(input: DashboardInput): DashboardView {
   const freshness: Freshness[] = [
     {
       label: "중국 산지 시세 (大蒜网)",
-      value: chinaDate ? `${md(chinaDate)}${lateRegions.length ? ` · ${lateRegions.length}곳 늦음` : ""}` : "자료 없음",
+      value: chinaDate ? `${md(chinaDate)}${lateRegions.length ? ` · ${lateRegions.length}곳은 새 자료 아직 없음` : ""}` : "자료 없음",
       late: lateRegions.length > 0,
     },
-    { label: "도매시장 정산 (aT)", value: atDate ? `${md(atDate)}${atLate ? " · 늦음" : ""}` : "자료 없음", late: atLate },
-    { label: "KAMIS 도·소매", value: kamisDate ? `${md(kamisDate)}${kamisLate ? " · 늦음" : ""}` : "자료 없음", late: kamisLate },
-    { label: "수입 통계 (관세청)", value: months.shown ? `${ymLabel(months.shown)}분${months.late ? " · 늦음" : ""}` : "자료 없음", late: months.late },
+    { label: "전국 도매시장 거래가 (aT)", value: atDate ? `${md(atDate)}${atLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: atLate },
+    { label: "도·소매 조사 가격 (KAMIS)", value: kamisDate ? `${md(kamisDate)}${kamisLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: kamisLate },
+    { label: "수입 통계 (관세청)", value: months.shown ? `${ymLabel(months.shown)}분${months.late ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: months.late },
     { label: "중국 수급표", value: supply ? `${ymLabel(supply.meetingYm)} 발표` : "입력 없음", late: false },
-    { label: "환율", value: cny ? `${md(cny.date)}${fxLate ? " · 늦음" : ""}` : "자료 없음", late: fxLate },
+    { label: "환율", value: cny ? `${md(cny.date)}${fxLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: fxLate },
   ];
 
   return {
@@ -542,16 +542,16 @@ function buildKpis(
   },
 ): Kpi[] {
   const { date } = input;
-  const asOfDay = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " · 늦음" : ""}` : "자료 없음");
+  const asOfDay = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " · 새 자료 아직 없음" : ""}` : "자료 없음");
 
   const jx = ctx.china.find((r) => r.key === "jinxiang")?.grades.ybhj;
   const chinaKpi: Kpi =
     jx && jx.kind === "price"
-      ? { label: "진샹 일반 혼급 (중국 산지)", value: jx.krwPerKg == null ? null : fmt(jx.krwPerKg), unit: "원/kg", sub: `${fmt(jx.low, 2)}–${fmt(jx.high, 2)}元/斤`, change: jx.change, asOf: asOfDay(jx.date, jx.late), late: jx.late }
+      ? { label: "진샹 일반 혼급 (중국 산지)", value: jx.krwPerKg == null ? null : fmt(jx.krwPerKg), unit: "원/kg", sub: `${fmt(jx.low, 2)}–${fmt(jx.high, 2)}위안/근`, change: jx.change, asOf: asOfDay(jx.date, jx.late), late: jx.late }
       : { label: "진샹 일반 혼급 (중국 산지)", value: null, unit: "원/kg", sub: "최근 30일 시세 없음", change: null, asOf: "자료 없음", late: true };
 
   const shown = ctx.months.shown;
-  const monthAsOf = shown ? `${ymLabel(shown)}${ctx.months.late ? " · 늦음" : ""}` : "자료 없음";
+  const monthAsOf = shown ? `${ymLabel(shown)}${ctx.months.late ? " · 새 자료 아직 없음" : ""}` : "자료 없음";
   const peeled = (ym: string) => input.imports.filter((r) => r.ym === ym && r.country_code === "CN" && r.hs_code === HS_PEELED);
   let peeledKpi: Kpi = { label: "중국산 깐마늘 수입 단가", value: null, unit: "원/kg", sub: "확정된 달이 없습니다", change: null, asOf: monthAsOf, late: ctx.months.late };
   if (shown) {
@@ -580,7 +580,7 @@ function buildKpis(
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   const retailPrev = k?.date ? baselineFor(retailSeries, k.date, ctx.days) : null;
   const kamisKpi: Kpi = {
-    label: "KAMIS 깐마늘 (국산) 소매",
+    label: "국산 깐마늘 소매가 (KAMIS)",
     value: k?.retail?.krwPerKg == null ? null : fmt(k.retail.krwPerKg),
     unit: "원/kg",
     sub: k?.retail ? "전국 소매 평균" : "이날 공시 없음",
@@ -672,11 +672,11 @@ function buildSupply(input: DashboardInput): SupplyView | null {
   return {
     meetingYm: r.meeting,
     meeting: `${ymLabel(r.meeting)} 회의`,
-    publishedOn: r.published_on,
-    enteredOn: kstDay(r.created_at),
+    publishedOn: ymd(r.published_on),
+    enteredOn: ymd(kstDay(r.created_at)),
     cells: [
-      { label: "재배면적", value: n(r.planted_area) == null ? null : fmt(n(r.planted_area)!), unit: "만 무", sub: n(r.planted_area) == null ? null : `≈ ${fmt(n(r.planted_area)! / 15, 1)}만 ha` },
-      { label: "생산량", value: n(r.production) == null ? null : fmt(n(r.production)!), unit: "만 톤", sub: n(r.yield_per_mu) == null ? null : `단위 수확량 ${fmt(n(r.yield_per_mu)!, 2)}톤/무` },
+      { label: "재배면적", value: n(r.planted_area) == null ? null : fmt(n(r.planted_area)!), unit: "만 무", sub: n(r.planted_area) == null ? null : `약 ${fmt(n(r.planted_area)! / 15, 1)}만 헥타르 (1무 ≈ 667㎡)` },
+      { label: "생산량", value: n(r.production) == null ? null : fmt(n(r.production)!), unit: "만 톤", sub: n(r.yield_per_mu) == null ? null : `1무당 ${fmt(n(r.yield_per_mu)!, 2)}톤 수확` },
       {
         label: "연말 재고",
         value: n(r.closing_stock) == null ? null : fmt(n(r.closing_stock)!),
@@ -693,8 +693,8 @@ function buildSupply(input: DashboardInput): SupplyView | null {
       {
         label: `전국 도매 평균가${priceMonth ? ` (${priceMonth})` : ""}`,
         value: n(r.wholesale_price) == null ? null : fmt(n(r.wholesale_price)!, 2),
-        unit: "元/kg",
-        sub: n(r.wholesale_price) != null && cny ? `≈ ${fmt(round(n(r.wholesale_price)! * cny.krw))}원/kg` : null,
+        unit: "위안/kg",
+        sub: n(r.wholesale_price) != null && cny ? `약 ${fmt(round(n(r.wholesale_price)! * cny.krw))}원/kg` : null,
       },
     ],
   };

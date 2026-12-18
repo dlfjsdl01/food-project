@@ -16,7 +16,7 @@ export default function LoginPage() {
         <CardContent>
           <LoginForm />
         </CardContent>
-        <CardFooter className="justify-center text-center text-xs text-muted-foreground">
+        <CardFooter className="justify-center text-center text-sm text-muted-foreground">
           계정은 대표가 만들어 드립니다. 비밀번호를 잊었다면 대표에게 재설정을 요청하세요.
         </CardFooter>
       </Card>

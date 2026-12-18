@@ -54,11 +54,11 @@ function xLabels(start: number, end: number, days: number) {
 
 function Chart({ series, end, days }: { series: ChartSeries; end: string; days: number }) {
   const [ref, W] = useWidth<HTMLDivElement>();
-  const H = 140;
-  const L = 40;
+  const H = 170;
+  const L = 52;
   const R = 6;
   const T = 6;
-  const B = 18;
+  const B = 22;
   const endT = t(end);
   const startT = endT - days * DAY;
   const cur = series.points.filter((p) => t(p.date) >= startT && t(p.date) <= endT);
@@ -77,8 +77,8 @@ function Chart({ series, end, days }: { series: ChartSeries; end: string; days: 
 
   return (
     <Card size="sm" className="gap-0 px-3.5 pt-3.5 pb-2.5">
-      <h3 className="text-[13px] font-semibold">{series.title}</h3>
-      <div className="mt-0.5 mb-2 flex justify-between gap-2 text-xs text-muted-foreground">
+      <h3 className="text-base font-semibold">{series.title}</h3>
+      <div className="mt-0.5 mb-2 flex justify-between gap-2 text-sm text-muted-foreground">
         <span>{series.unit}</span>
         {last ? <b className="font-semibold text-foreground tabular-nums">{fmt(last.value)}</b> : null}
       </div>
@@ -88,13 +88,13 @@ function Chart({ series, end, days }: { series: ChartSeries; end: string; days: 
             {[min, (min + max) / 2, max].map((v) => (
               <g key={v}>
                 <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="stroke-border" />
-                <text x={L - 4} y={y(v) + 3} textAnchor="end" className="fill-muted-foreground text-[10px] tabular-nums">
+                <text x={L - 4} y={y(v) + 3} textAnchor="end" className="fill-muted-foreground text-[13px] tabular-nums">
                   {fmt(v)}
                 </text>
               </g>
             ))}
             {xLabels(startT, endT, days).map((l) => (
-              <text key={l.at} x={x(l.at)} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+              <text key={l.at} x={x(l.at)} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-[13px]">
                 {l.text}
               </text>
             ))}
@@ -103,10 +103,10 @@ function Chart({ series, end, days }: { series: ChartSeries; end: string; days: 
             {last ? <circle r={3} cx={x(t(last.date))} cy={y(last.value)} className="fill-foreground" /> : null}
           </svg>
         ) : (
-          <div className="flex h-[140px] items-center justify-center text-xs text-muted-foreground">이 기간의 기록이 없습니다</div>
+          <div className="flex h-[170px] items-center justify-center text-sm text-muted-foreground">이 기간의 기록이 없습니다</div>
         )}
       </div>
-      <div className="mt-1.5 flex gap-3 text-[11px] text-muted-foreground">
+      <div className="mt-1.5 flex gap-3 text-sm text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <i aria-hidden className="inline-block w-3.5 border-t-2 border-foreground" />
           최근
@@ -128,7 +128,7 @@ export function TrendCharts({ charts, end }: { charts: ChartSeries[]; end: strin
         <Tabs value={period} onValueChange={(v) => setPeriod(String(v))}>
           <TabsList aria-label="기간">
             {PERIODS.map((p) => (
-              <TabsTrigger key={p.key} value={p.key} className="text-xs">
+              <TabsTrigger key={p.key} value={p.key}>
                 {p.label}
               </TabsTrigger>
             ))}
