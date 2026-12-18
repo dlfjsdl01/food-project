@@ -2,7 +2,7 @@
 // code checks the text again before anyone sees it.
 
 import { baselineFor, change, fmt, latestOnOrBefore } from "./compare.ts";
-import { lastWeekday } from "./kst.ts";
+import { addDays, lastWeekday } from "./kst.ts";
 import { JIN_PER_KG } from "./catalog.ts";
 
 // ───────────── facts ─────────────
@@ -53,6 +53,9 @@ const LABEL: Record<Subject, string> = {
 const PERIOD: Record<Period, string> = { day: "하루 전", week: "일주일 전", year: "1년 전" };
 const DIR_WORD = { up: "오름", down: "내림", flat: "거의 같음" } as const;
 
+/** A baseline may be this much older than its period (a weekend or a holiday); past that the period's name would be wrong. */
+const BASELINE_SLACK_DAYS = 3;
+
 const mdPlain = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 
 export function buildFacts(rows: InsightRows): Fact[] {
@@ -70,7 +73,7 @@ export function buildFacts(rows: InsightRows): Fact[] {
     if (!cur) return;
     for (const [period, days] of [["day", 1], ["week", 7]] as const) {
       const prev = baselineFor(points, cur.date, days);
-      if (!prev) continue;
+      if (!prev || prev.date < addDays(cur.date, -days - BASELINE_SLACK_DAYS)) continue;
       const span = `${mdPlain(prev.date)} → ${mdPlain(cur.date)}`;
       add(subject, period, cur.v, prev.v, {
         now: unit(cur.v),
@@ -186,7 +189,7 @@ const ADVICE =
 const FORECAST = /(?:오를|내릴|떨어질|늘어날|줄어들|상승할|하락할|이어질) (?:것|전망|예정)|예상(?:됩|합)|예측(?:됩|합)|전망(?:됩|합)/;
 /** Models drop English or Chinese words into Korean text ("offset하여"). */
 const FOREIGN = /[A-Za-z\u4e00-\u9fff]/;
-const HEDGED = /수 있|수도 있|[으]?면 |겠/;
+const HEDGED = /수 있|수도 있|(?<!반)면 |겠/;
 
 const SUBJECTS: [Subject[], RegExp][] = [
   [["cost"], /원가|원화로/],
@@ -198,6 +201,23 @@ const SUBJECTS: [Subject[], RegExp][] = [
   [["importVolume"], /수입량/],
   [["stock"], /재고/],
 ];
+
+/** The one subject a clause is about, or null when it names none or several. */
+function subjectOf(clause: string): Subject[] | null {
+  const about = SUBJECTS.filter(([, re]) => re.test(clause)).map(([subject]) => subject);
+  // "원화로 바꾼 산지 값" is the cost, not the price in 위안.
+  if (about.length === 2 && about[0][0] === "cost" && about[1][0] === "origin") return about[0];
+  return about.length === 1 ? about[0] : null;
+}
+
+function periodOf(text: string): Period | null {
+  const named = ([["day", /하루|전날|어제/], ["week", /일주일|지난주|한 주/], ["year", /작년|1년|연초/]] as const).filter(([, re]) => re.test(text));
+  return named.length === 1 ? named[0][0] : null;
+}
+
+const CLAUSE = /,|지만|는데|반면|면서|아도 |어도 /;
+/** "4.1% 내린 산지 값": the figure belongs to the words after it. */
+const DESCRIBES_NEXT = /^\d[\d.,]*\s*(?:%|퍼센트)\s*(?:내린|오른|떨어진|상승한|하락한|낮아진|높아진|늘어난|줄어든) (?!반면)/;
 
 function directions(text: string): { dir: "up" | "down"; at: number }[] {
   return [...[...text.matchAll(UP)].map((m) => ({ dir: "up" as const, at: m.index })), ...[...text.matchAll(DOWN)].map((m) => ({ dir: "down" as const, at: m.index }))].sort((a, b) => a.at - b.at);
@@ -229,7 +249,12 @@ export function checkInsight(text: InsightText, facts: Fact[]): string[] {
 
       const pcts = found.filter((f) => f.unit === "%");
       pcts.forEach((f, i) => {
-        const own = facts.filter((x) => figures(x.text).some((g) => g.unit === "%" && g.n === f.n));
+        const all = facts.filter((x) => figures(x.text).some((g) => g.unit === "%" && g.n === f.n));
+        const clause = s.slice(pcts[i - 1]?.at ?? 0, f.at).split(CLAUSE).at(-1)!;
+        const subject = DESCRIBES_NEXT.test(s.slice(f.at)) ? null : subjectOf(clause);
+        const period = periodOf(clause) ?? periodOf(s);
+        const own = all.filter((x) => (!subject || subject.includes(x.subject)) && (!period || x.period === period));
+        if (all.length && !own.length) problems.push(`another item's figure: ${f.n}% in "${s}"`);
         const dir = directionOf(s, f.at, pcts[i - 1]?.at ?? 0, pcts[i + 1]?.at ?? s.length);
         if (dir && own.length && !own.some((x) => x.dir === dir)) problems.push(`wrong direction: ${f.n}% in "${s}"`);
       });
@@ -242,15 +267,13 @@ export function checkInsight(text: InsightText, facts: Fact[]): string[] {
 
       if (HEDGED.test(s)) continue;
       // Clauses without a percentage: one subject, one direction.
-      for (const clause of s.split(/,|지만|는데|반면|면서|아도 |어도 /)) {
+      for (const clause of s.split(CLAUSE)) {
         if (clause.includes("%")) continue;
-        const about = SUBJECTS.filter(([, re]) => re.test(clause));
         const dirs = directions(clause);
-        // "원화로 바꾼 산지 값" is the cost, not the price in 위안.
-        const subject = about[0]?.[0][0] === "cost" && about.length === 2 && about[1][0][0] === "origin" ? about[0] : about.length === 1 ? about[0] : null;
+        const subject = subjectOf(clause);
         if (!subject || dirs.length !== 1) continue;
-        const period = /하루|전날|어제/.test(clause) ? "day" : /일주일|지난주|한 주/.test(clause) ? "week" : null;
-        const own = facts.filter((x) => subject[0].includes(x.subject) && (!period || x.period === period));
+        const period = periodOf(clause);
+        const own = facts.filter((x) => subject.includes(x.subject) && (!period || x.period === period));
         if (own.length && !own.some((x) => x.dir === dirs[0].dir)) problems.push(`wrong direction: "${clause.trim()}"`);
       }
     }
