@@ -9,12 +9,13 @@
   "judge": "codex CLI, one call at a time",
   "approved": {
     "date": "2026-12-19",
-    "reps": 2,
+    "reps": 1,
     "models": {
-      "gemini-3.5-flash": "all 40, decides the criterion",
-      "gemini-3.8-flash": "two days, at most 20 calls a day, compared on the answers received"
+      "gemini-3.5-flash": "20 dates once, decides the criterion",
+      "gemini-3.8-flash": "one day, at most 20 calls, compared on the answers received"
     },
     "cost": "free tier, no spend",
-    "if_3.8_mostly_fails_or_is_not_better": "call gemini-3.5-flash first"
+    "if_3.8_mostly_fails_or_is_not_better": "call gemini-3.5-flash first",
+    "note": "2026-12-19: the user asked for fewer runs to finish sooner; one day, 20 dates once per model, the 3 pilot answers counted. Directional only."
   }
 }
