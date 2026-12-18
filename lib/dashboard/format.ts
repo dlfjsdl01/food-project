@@ -1,8 +1,6 @@
 // Korean number and date wording shared by the screens.
 
-export function fmt(n: number, digits = 0): string {
-  return n.toLocaleString("ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
+export { fmt } from "@/supabase/functions/_shared/compare.ts";
 
 /** A real calendar day written YYYY-MM-DD (2026-02-30 is not one, though Date.parse accepts it). */
 export function isIsoDay(s: string): boolean {

@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { HS_FROZEN, HS_PEELED, RECORD_START } from "@/supabase/functions/_shared/catalog.ts";
+import { latestDataDate } from "@/supabase/functions/_shared/insight_source.ts";
 import { addDays, addMonths, kstParts, monthOf } from "@/supabase/functions/_shared/kst.ts";
 
 import {
@@ -15,7 +16,9 @@ import {
   type FxMonthRow,
   type FxRow,
   type GradePriceRow,
+  type InsightRow,
   type KamisDailyRow,
+  type SupplyNoticeRow,
   type SupplyReport,
   CMP,
   importMonths,
@@ -24,6 +27,8 @@ import {
 
 const PAGE = 1000; // PostgREST returns at most this many rows per request
 const CHART_YEARS = 3;
+/** An insight older than this no longer describes the latest morning. */
+const INSIGHT_DAYS = 3;
 
 type Query<T> = { range(from: number, to: number): PromiseLike<{ data: T[] | null; error: { message: string } | null }> };
 
@@ -36,24 +41,6 @@ async function all<T>(make: () => Query<T>): Promise<T[]> {
     out.push(...(data ?? []));
     if (!data || data.length < PAGE) return out;
   }
-}
-
-async function one<T>(q: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T | null> {
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return data;
-}
-
-/** The latest date any daily source has data for, or null when nothing was collected yet. */
-export async function latestDataDate(db: SupabaseClient): Promise<string | null> {
-  const [china, at, kamis, fx] = await Promise.all([
-    one<{ price_date: string }>(db.from("china_grade_prices").select("price_date").order("price_date", { ascending: false }).limit(1).maybeSingle()),
-    one<{ trade_date: string }>(db.from("at_days").select("trade_date").gt("row_count", 0).order("trade_date", { ascending: false }).limit(1).maybeSingle()),
-    one<{ survey_date: string }>(db.from("kamis_prices").select("survey_date").order("survey_date", { ascending: false }).limit(1).maybeSingle()),
-    one<{ rate_date: string }>(db.from("fx_rates").select("rate_date").order("rate_date", { ascending: false }).limit(1).maybeSingle()),
-  ]);
-  const dates = [china?.price_date, at?.trade_date, kamis?.survey_date, fx?.rate_date].filter((d): d is string => !!d);
-  return dates.length ? dates.sort().at(-1)! : null;
 }
 
 /** Date windows of the daily sources: the last weeks, and the same weeks a year before when comparing with last year. */
@@ -86,6 +73,8 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
     totals: [],
     chartImports: [],
     supply: [],
+    supplyNotices: [],
+    insight: null,
   };
   if (date < RECORD_START) return empty;
 
@@ -94,7 +83,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
   const chartFromMonth = monthOf(chartFrom);
   const inWindows = async <T>(make: (from: string, to: string) => Query<T>) => (await Promise.all(wins.map(([f, t]) => all(() => make(f, t))))).flat();
 
-  const [fxCny, fxUsd, fxMonthly, china, chinaArticles, jinxiangHistory, atDaily, atDays, kamis, customsMonths, chartImports, supply] = await Promise.all([
+  const [fxCny, fxUsd, fxMonthly, china, chinaArticles, jinxiangHistory, atDaily, atDays, kamis, customsMonths, chartImports, supply, supplyNotices, insights] = await Promise.all([
     all<FxRow>(() => db.from("fx_rates").select("rate_date,currency,krw").eq("currency", "CNY").gte("rate_date", chartFrom).lte("rate_date", date).order("rate_date")),
     inWindows<FxRow>((f, t) => db.from("fx_rates").select("rate_date,currency,krw").eq("currency", "USD").gte("rate_date", f).lte("rate_date", t).order("rate_date")),
     all<FxMonthRow>(() => db.from("fx_monthly").select("ym,currency,krw").eq("currency", "USD").gte("ym", chartFromMonth).order("ym")),
@@ -148,6 +137,16 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
         .order("hs_code"),
     ),
     all<SupplyReport>(() => db.from("china_supply_reports").select("*").order("published_on", { ascending: false })),
+    all<SupplyNoticeRow>(() => db.from("china_supply_notices").select("meeting,published_on").order("meeting")),
+    // The latest morning shows the newest text, which can be a day or two behind the newest figure; a past day shows its own.
+    all<InsightRow>(() =>
+      db
+        .from("insights")
+        .select("data_date,kind,headline,points")
+        .gte("data_date", date === latest ? addDays(date, -INSIGHT_DAYS) : date)
+        .lte("data_date", date)
+        .order("data_date", { ascending: false }),
+    ),
   ]);
 
   // Customs rows of the shown and selected months and the same months a year before.
@@ -179,5 +178,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
     totals,
     chartImports,
     supply,
+    supplyNotices,
+    insight: insights[0] ?? null,
   };
 }

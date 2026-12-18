@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isWebUrl } from "@/lib/supply/parse";
 import { kstParts } from "@/supabase/functions/_shared/kst.ts";
 
-export const metadata: Metadata = { title: "중국 수급표 입력 · 마늘 모니터링 시스템" };
+export const metadata: Metadata = { title: "중국 수급표 · 마늘 모니터링 시스템" };
 
 const MINISTRY_LIST = "https://scs.moa.gov.cn/jcyj/";
 
@@ -29,7 +29,7 @@ export default async function SupplyPage() {
       <Link href="/" className="mb-2 inline-flex items-center gap-1 text-base text-muted-foreground hover:text-foreground">
         ‹ 아침 화면으로
       </Link>
-      <SectionHead title="중국 마늘 수급표 입력" description="농업농촌부가 수급표를 새로 발표하면 표의 숫자를 그대로 옮겨 적습니다. 표가 이미지로 올라와서 자동으로 읽지 않습니다.">
+      <SectionHead title="중국 마늘 수급표" description="농업농촌부가 새로 발표하면 자동으로 읽어 옵니다. 값을 고치거나, 읽지 못한 발표를 직접 넣을 때 이 화면을 씁니다.">
         <a href={MINISTRY_LIST} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
           농업농촌부 발표 목록 열기 ↗
         </a>
@@ -38,7 +38,7 @@ export default async function SupplyPage() {
         <SupplyForm reports={reports} thisMonth={kstParts(new Date()).date.slice(0, 7)} />
         <Card className="gap-0 py-0">
           <div className="border-b px-4 py-3">
-            <h3 className="text-base font-semibold">입력한 발표</h3>
+            <h3 className="text-base font-semibold">발표 목록</h3>
           </div>
           {reports.length ? (
             <ul>
@@ -50,6 +50,8 @@ export default async function SupplyPage() {
                     <span className="text-muted-foreground">
                       발표 {r.published_on}
                       {r.production != null ? ` · 생산량 ${fmt(Number(r.production))}만 톤` : ""}
+                      <br />
+                      {r.source === "auto" ? "자동으로 읽음" : "직접 입력"}
                     </span>
                   </span>
                   {isWebUrl(r.source_url) ? (
@@ -61,7 +63,7 @@ export default async function SupplyPage() {
               ))}
             </ul>
           ) : (
-            <p className="px-4 py-6 text-center text-base text-muted-foreground">아직 입력한 발표가 없습니다.</p>
+            <p className="px-4 py-6 text-center text-base text-muted-foreground">아직 발표 자료가 없습니다.</p>
           )}
         </Card>
       </div>

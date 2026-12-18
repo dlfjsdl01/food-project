@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { REGIONS } from "@/supabase/functions/_shared/catalog.ts";
 
+import { buildFacts } from "@/supabase/functions/_shared/insight.ts";
+
 import { greeting, joinAnd } from "./format";
 import {
   type DashboardInput,
@@ -35,6 +37,8 @@ function input(over: Partial<DashboardInput> = {}): DashboardInput {
     totals: [],
     chartImports: [],
     supply: [],
+    supplyNotices: [],
+    insight: null,
     ym: null,
     country: null,
     ...over,
@@ -306,7 +310,10 @@ describe("China supply reports", () => {
     closing_stock: 337,
     processing: 452,
     wholesale_price: 8.24,
-    price_month: addMonth(meeting),
+    wholesale_price_high: null as number | null,
+    price_month: addMonth(meeting) as string | null,
+    source: "manual" as "manual" | "auto",
+    forecast_year: null as number | null,
     created_at: "2026-10-10T01:00:00Z",
     updated_at: "2026-10-10T01:00:00Z",
   });
@@ -318,10 +325,54 @@ describe("China supply reports", () => {
   it("shows the report published by the reference day, with the year-end stock change and the export difference", () => {
     const reports = [report("2026-12", "2026-12-20", 341), report("2026-09", "2026-09-22", 338), report("2026-06", "2026-06-23", 353)];
     const view = buildDashboard(input({ supply: reports }));
-    expect(view.supply).toMatchObject({ meeting: "2026년 9월 회의", publishedOn: "2026년 9월 22일(화)", enteredOn: "2026년 10월 10일(토)" });
+    expect(view.supply).toMatchObject({ meeting: "2026년 9월 회의", publishedOn: "2026년 9월 22일(화)", origin: "2026년 10월 10일(토) 직접 입력" });
     const cells = Object.fromEntries(view.supply!.cells.map((c) => [c.label.split(" ")[0], c]));
     expect(cells["연말"].change).toEqual({ dir: "up", text: "▲ 13.5%" });
     expect(cells["수출량"].sub).toBe("직전 발표보다 15만 톤 적음");
     expect(view.freshness.find((f) => f.label === "중국 수급표")!.value).toBe("2026년 9월 발표");
+  });
+
+  it("shows a sheet read automatically with its forecast year and the price range in 위안 and 원", () => {
+    const auto = { ...report("2026-09", "2026-09-22", 338), source: "auto" as const, forecast_year: 2026, wholesale_price: 9, wholesale_price_high: 10, price_month: null };
+    const { supply } = buildDashboard(input({ supply: [auto] }));
+    expect(supply).toMatchObject({ forecast: "2026년 전망", origin: "원문에서 자동으로 읽음" });
+    // 200.82원/위안 on the reference day
+    expect(supply!.cells.at(-1)).toMatchObject({ label: "전국 도매 평균가", value: "9–10", unit: "위안/kg", sub: "약 1,807–2,008원/kg" });
+  });
+
+  it("says a new sheet is not read yet while showing the one before, until it is stored", () => {
+    const notices = [{ meeting: "2026-12", published_on: "2026-12-17" }];
+    const waiting = buildDashboard(input({ supply: [report("2026-09", "2026-09-22", 338)], supplyNotices: notices }));
+    expect(waiting.alerts.join(" ")).toContain("중국 수급표 새 발표(2026년 12월)를 아직 읽지 못했습니다");
+    expect(waiting.supply!.meetingYm).toBe("2026-09");
+    const read = buildDashboard(input({ supply: [report("2026-12", "2026-12-17", 341), report("2026-09", "2026-09-22", 338)], supplyNotices: notices }));
+    expect(read.alerts.join(" ")).not.toContain("중국 수급표");
+  });
+});
+
+describe("insight", () => {
+  const insight = { data_date: "2026-12-17", kind: "ai" as const, headline: "원가는 덜 내렸습니다.", points: [{ change: "가", meaning: "나" }] };
+
+  it("stays the same whatever the screen compares with, and is absent when none was made", () => {
+    const views = (["d1", "w1", "y1"] as const).map((cmp) => buildDashboard(input({ cmp, insight })).insight);
+    expect(views[0]).toEqual({ headline: "원가는 덜 내렸습니다.", points: insight.points, byAi: true, asOf: "12월 17일(목)까지의 자료" });
+    expect(views[1]).toEqual(views[0]);
+    expect(views[2]).toEqual(views[0]);
+    expect(buildDashboard(input()).insight).toBeNull();
+  });
+
+  it("is written from the same prices and changes the tables show", () => {
+    const china = [price("2026-12-16", "jinxiang", "ybhj", 1.6, 1.65), price("2026-12-17", "jinxiang", "ybhj", 1.59, 1.65)];
+    const base = input({ china });
+    const cell = buildDashboard(base).china.find((r) => r.key === "jinxiang")!.grades.ybhj;
+    if (cell.kind !== "price") throw new Error("no price");
+    const facts = buildFacts({
+      date: "2026-12-17",
+      china: china.map((r) => ({ date: r.price_date, low: r.low, high: r.high })),
+      fx: base.fx.filter((r) => r.currency === "CNY").map((r) => ({ date: r.rate_date, krw: r.krw })),
+      wholesale: [], retail: [], imports: null, supply: null,
+    });
+    expect(facts.find((f) => f.key === "cost.day")!.now).toBe(`1kg에 ${cell.krwPerKg}원`);
+    expect(facts.find((f) => f.key === "origin.day")!.text).toContain(cell.change!.text.replace(/^[▲▼] /, ""));
   });
 });

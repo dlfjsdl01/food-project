@@ -4,6 +4,7 @@ import {
   type CustomsImportRow,
   type CustomsTotalRow,
   type GradeRow,
+  type InsightRow,
   type Job,
   type LaneName,
   type MonthCheck,
@@ -13,6 +14,9 @@ import {
   plan,
   runTick,
 } from "./collector.ts";
+import type { Ai, AiAnswer, AiRequest } from "./gemini.ts";
+import type { InsightRows } from "./insight.ts";
+import type { SupplyNotice, SupplyReportRow } from "./supply_sheet.ts";
 
 // ───────────── fakes ─────────────
 
@@ -31,7 +35,31 @@ class FakeStore implements Store {
   imports = new Map<string, CustomsImportRow>();
   months = new Map<string, { confirmed: boolean; note: string | null }>();
 
+  supply = new Map<string, SupplyReportRow>();
+  notices = new Map<string, SupplyNotice>();
+  insights = new Map<string, InsightRow>();
+  facts: InsightRows | null = null;
+
   constructor(public clock: { t: number }) {}
+
+  async supplyMeetings() {
+    return new Set(this.supply.keys());
+  }
+  async noteSupplySheet(n: SupplyNotice) {
+    this.notices.set(n.meeting, n);
+  }
+  async addSupplyReport(row: SupplyReportRow) {
+    if (!this.supply.has(row.meeting)) this.supply.set(row.meeting, row);
+  }
+  async insightRows() {
+    return this.facts;
+  }
+  async insightFor(d: string) {
+    return this.insights.get(d) ?? null;
+  }
+  async saveInsight(row: InsightRow) {
+    this.insights.set(row.data_date, structuredClone(row));
+  }
 
   async enqueue(jobs: NewJob[], refresh: boolean) {
     for (const j of jobs) {
@@ -145,6 +173,10 @@ function fakeHttp(clock: { t: number }, routes: Route[]) {
   const calls: { url: URL; at: number }[] = [];
   return {
     calls,
+    async getImage(raw: string) {
+      calls.push({ url: new URL(raw), at: clock.t });
+      return { status: 200, type: "image/png", base64: "cGlj" };
+    },
     async get(raw: string) {
       const url = new URL(raw);
       calls.push({ url, at: clock.t });
@@ -223,7 +255,7 @@ describe("plan", () => {
   it("checks the customs months that may have come out since, once a day", async () => {
     const clock = { t: KST_0930_DEC18 };
     const store = new FakeStore(clock);
-    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-17" });
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-17", supplyDay: "2026-12-18", insightSlot: "2026-12-18T09" });
     store.months.set("2026-10", { confirmed: true, note: null });
     await plan(store, new Date(clock.t));
     expect([...store.jobs.keys()]).toEqual(["customs:2026-11:2026-11"]);
@@ -472,5 +504,169 @@ describe("大蒜网 lane", () => {
     await runTick(deps(store, http, clock, { lanes: ["dasuan"] }));
     expect(store.grades.get("2026-12-17|jinxiang|ybhj")).toMatchObject({ low: 1.58, article_id: 1 });
     expect(store.grades.get("2026-12-17|jinxiang_yushan|ybhj")).toMatchObject({ low: 1.6, article_id: 2 });
+  });
+});
+
+// ───────────── AI lane ─────────────
+
+/** A model that answers from a script and records what it was asked. */
+function fakeAi(clock: { t: number }, answer: (req: AiRequest, n: number) => AiAnswer): Ai & { asked: AiRequest[] } {
+  const asked: AiRequest[] = [];
+  return {
+    asked,
+    async generate(req) {
+      asked.push(req);
+      clock.t += 5_000;
+      return answer(req, asked.length);
+    },
+  };
+}
+const busy: AiAnswer = { kind: "retry", reason: "HTTP 503" };
+const IDLE = { seeded: true, customsDay: "2026-12-18", supplyDay: "2026-12-18" };
+const at = (kst: string) => Date.parse(`2026-12-18T${kst}:00+09:00`);
+
+/** Ticks every two minutes until the given time, as pg_cron does. */
+async function tickUntil(clock: { t: number }, end: number, tick: () => Promise<unknown>) {
+  while (clock.t < end) {
+    const start = clock.t;
+    await tick();
+    clock.t = Math.max(start + 120_000, clock.t);
+  }
+}
+
+describe("morning insight", () => {
+  const ROWS: InsightRows = {
+    date: "2026-12-17",
+    china: [{ date: "2026-12-10", low: 1.66, high: 1.72 }, { date: "2026-12-17", low: 1.59, high: 1.65 }],
+    fx: [{ date: "2026-12-10", krw: 197.62 }, { date: "2026-12-17", krw: 200.82 }],
+    wholesale: [], retail: [], imports: null, supply: null,
+  };
+  const TEXT = {
+    headline: "산지 값은 내렸지만 환율이 올라 원가는 덜 내렸습니다.",
+    points: [
+      { change: "일주일 사이 산지 값은 4.1% 내렸습니다.", meaning: "들여오는 원가를 낮추는 쪽입니다." },
+      { change: "일주일 사이 환율은 1.6% 올랐습니다.", meaning: "산지 값이 내린 효과를 일부 깎습니다." },
+    ],
+  };
+  function setup(start: string, answer: (req: AiRequest, n: number) => AiAnswer) {
+    const clock = { t: at(start) };
+    const store = new FakeStore(clock);
+    store.state.set("plan", { ...IDLE });
+    store.facts = structuredClone(ROWS);
+    const ai = fakeAi(clock, answer);
+    const tick = () => runTick({ ...deps(store, fakeHttp(clock, []), clock, { lanes: ["ai"] }), ai });
+    return { clock, store, ai, tick };
+  }
+
+  it("is ready before 08:00 and asks the model once for the day's unchanged figures", async () => {
+    const { clock, store, ai, tick } = setup("06:50", () => ({ kind: "ok", json: TEXT }));
+    await tickUntil(clock, at("07:18"), tick);
+    expect(ai.asked).toHaveLength(0); // the 07:00 collection is still coming in
+    await tickUntil(clock, at("08:00"), tick);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "ai", headline: TEXT.headline, points: TEXT.points, model: "gemini-3.8-flash" });
+    await tickUntil(clock, at("23:50"), tick);
+    expect(ai.asked).toHaveLength(1);
+    expect(ai.asked[0].timeoutMs).toBeLessThanOrEqual(100_000);
+  });
+
+  it("moves to the next model after the first keeps failing, still before 08:00", async () => {
+    const { clock, store, ai, tick } = setup("07:20", (req) => (req.model === "gemini-3.8-flash" ? busy : { kind: "ok", json: TEXT }));
+    await tickUntil(clock, at("08:00"), tick);
+    expect(ai.asked.map((a) => a.model)).toEqual(["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.5-flash"]);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "ai", model: "gemini-3.5-flash" });
+  });
+
+  it("shows the default sentence while every model fails, and replaces it when one answers later", async () => {
+    let up = false;
+    const { clock, store, ai, tick } = setup("07:20", () => (up ? { kind: "ok", json: TEXT } : busy));
+    await tickUntil(clock, at("09:10"), tick);
+    expect(ai.asked).toHaveLength(6);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "fallback", headline: "진샹 일반 혼급은 1kg에 651원입니다. 일주일 전보다 원화로 2.6% 내렸습니다.", model: null });
+    up = true;
+    await tickUntil(clock, at("09:40"), tick);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "ai" });
+  });
+
+  it("never stores a text that breaks a check", async () => {
+    const { clock, store, tick } = setup("07:20", () => ({ kind: "ok", json: { ...TEXT, headline: "지금 사 두기 좋은 때입니다." } }));
+    await tickUntil(clock, at("09:00"), tick);
+    expect(store.insights.get("2026-12-17")!.kind).toBe("fallback");
+  });
+
+  it("writes again when a quoted figure changes, at most twice a day", async () => {
+    const { clock, store, ai, tick } = setup("07:20", (req) => {
+      const pct = /산지 값[^\n]*?일주일 전보다 ([\d.]+)% 내림/.exec((req.parts[0] as { text: string }).text)![1];
+      return { kind: "ok", json: { ...TEXT, points: [{ ...TEXT.points[0], change: `일주일 사이 산지 값은 ${pct}% 내렸습니다.` }, TEXT.points[1]] } };
+    });
+    await tickUntil(clock, at("09:00"), tick);
+    store.facts!.china[1] = { date: "2026-12-17", low: 1.57, high: 1.63 };
+    await tickUntil(clock, at("11:00"), tick);
+    expect(ai.asked).toHaveLength(2);
+    expect(store.insights.get("2026-12-17")!.points[0].change).toContain("5.3%");
+    store.facts!.china[1] = { date: "2026-12-17", low: 1.55, high: 1.61 };
+    await tickUntil(clock, at("23:50"), tick);
+    expect(ai.asked).toHaveLength(2);
+  });
+
+  it("stops under the free limit of each model in a quota day, counting failures", async () => {
+    const { clock, ai, tick } = setup("07:20", () => busy);
+    await tickUntil(clock, at("16:59"), tick); // the quota day ends at 17:00 in Korea
+    for (const model of ["gemini-3.8-flash", "gemini-3.5-flash"]) expect(ai.asked.filter((a) => a.model === model).length).toBeLessThan(20);
+  });
+
+  it("skips a model whose quota is used up and uses the configured order", async () => {
+    const { clock, store, ai } = setup("07:20", (req) => (req.model === "a" ? { kind: "unavailable", reason: "HTTP 429" } : { kind: "ok", json: TEXT }));
+    await runTick({ ...deps(store, fakeHttp(clock, []), clock, { lanes: ["ai"] }), ai, models: ["a", "b"] });
+    expect(ai.asked.map((a) => a.model)).toEqual(["a", "b"]);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ model: "b" });
+  });
+});
+
+describe("China supply sheets", () => {
+  const URL_DEC = "https://scs.moa.gov.cn/jcyj/202612/t20261217_6490000.htm";
+  const COLUMN = {
+    label: "2027年（12月预测）", total_supply: 1942, opening_stock: 297, planted_area: 1283, production: 1645, yield_per_mu: 1.28, imports: 0.04,
+    total_demand: 1942, domestic_consumption: 1267, fresh: 547, processing: 449, seed: 223, loss: 48, exports: 338, closing_stock: 337, wholesale_price: "9000-10000",
+  };
+  const sheet = (over = {}): AiAnswer => ({ kind: "ok", json: { columns: [{ ...COLUMN, label: "2026年" }, { ...COLUMN, ...over }] } });
+  const list = `<li ><a href="./202612/t20261217_6490000.htm" title='中国大蒜年度供需平衡表详细版（2026年12月会商发布）'><span class="sj_gztzle">x</span><span class="sj_gztzri">2026-12-17</span></a></li>`;
+  function setup(answer: (req: AiRequest, n: number) => AiAnswer, post = `<img src="./W020261217600025965966.png">`) {
+    const clock = { t: at("06:00") };
+    const store = new FakeStore(clock);
+    store.state.set("plan", { ...IDLE, supplyDay: "2026-12-17" });
+    const http = fakeHttp(clock, [(u) => (u.pathname.startsWith("/jcyj/index") ? { status: 200, text: list } : u.href === URL_DEC ? { status: 200, text: post } : undefined)]);
+    const ai = fakeAi(clock, answer);
+    const tick = () => runTick({ ...deps(store, http, clock, { lanes: ["moa", "ai"] }), ai });
+    return { clock, store, http, ai, tick };
+  }
+
+  it("finds a new sheet and stores it after two readings agree, before 08:00", async () => {
+    const { clock, store, http, ai, tick } = setup(() => sheet());
+    await tickUntil(clock, at("08:00"), tick);
+    expect(ai.asked).toHaveLength(2);
+    expect(store.supply.get("2026-12")).toMatchObject({ forecast_year: 2027, production: 1645, closing_stock: 337, wholesale_price: 9, wholesale_price_high: 10, source: "auto", source_url: URL_DEC });
+    expect(new Set(http.calls.map((c) => c.url.host))).toEqual(new Set(["scs.moa.gov.cn"]));
+  });
+
+  it("reads again when the sums fail, and leaves blank a figure two readings disagree on", async () => {
+    const { clock, store, tick } = setup((_, n) => (n === 1 ? sheet({ exports: 388 }) : n === 2 ? sheet() : sheet({ wholesale_price: "8000-10000" })));
+    await tickUntil(clock, at("08:00"), tick);
+    expect(store.supply.get("2026-12")).toMatchObject({ exports: 338, yield_per_mu: 1.28, wholesale_price: null, wholesale_price_high: null });
+  });
+
+  it("stores nothing when no reading adds up, and keeps the notice for the screen", async () => {
+    const { clock, store, ai, tick } = setup(() => sheet({ exports: 388 }));
+    await tickUntil(clock, at("12:00"), tick);
+    expect(store.supply.size).toBe(0);
+    expect(store.notices.get("2026-12")).toMatchObject({ publishedOn: "2026-12-17", url: URL_DEC });
+    expect(ai.asked).toHaveLength(6);
+  });
+
+  it("leaves a meeting someone typed in alone", async () => {
+    const { clock, store, ai, tick } = setup(() => sheet());
+    store.supply.set("2026-12", { meeting: "2026-12", production: 1 } as SupplyReportRow);
+    await tickUntil(clock, at("08:00"), tick);
+    expect(ai.asked).toHaveLength(0);
+    expect(store.supply.get("2026-12")).toMatchObject({ production: 1 });
   });
 });

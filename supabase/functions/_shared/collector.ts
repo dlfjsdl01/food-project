@@ -1,6 +1,7 @@
 // The collector: a work queue of fetch jobs, planned on a schedule and worked
 // through in lanes that each keep their source's request spacing and daily
-// call limits. The Edge Function `collect` runs one tick every two minutes.
+// call limits. The `ai` lane reads China supply sheets and writes the morning
+// insight, one job a tick because a model may take most of a tick to answer. The Edge Function `collect` runs one tick every two minutes.
 //
 // Everything here talks to the outside through `Store` and `Http`, so the
 // rules can be tested without a database or network.
@@ -12,14 +13,30 @@ import { parseCustomsXml } from "./customs.ts";
 import { dataGoKrBody } from "./datagokr.ts";
 import { gradePricesForArticle, type GradePrice, listPageUrl, parseArticle, parseListPage } from "./dasuan.ts";
 import { type Currency, ECOS_ITEMS, ECOS_TABLE, parseEcosRows } from "./ecos.ts";
+import { type Ai, type AiPart, type AiRequest, DEFAULT_MODELS, GEMINI_DAILY_LIMIT, quotaDay } from "./gemini.ts";
+import { INSIGHT_SCHEMA, type InsightRows, type InsightText, buildFacts, checkInsight, fallbackInsight, insightPrompt, usedFacts } from "./insight.ts";
 import { type KamisKind, type KamisRow, mapKamisItems } from "./kamis.ts";
 import { addDays, addMonths, compact, kstParts, lastDayOfMonth, monthOf, monthRange } from "./kst.ts";
+import {
+  SHEET_PROMPT,
+  SHEET_SCHEMA,
+  type Sheet,
+  type SupplyNotice,
+  type SupplyReportRow,
+  checkSheet,
+  listUrl,
+  parseSupplyList,
+  readSheetPost,
+  reportFromSheet,
+  settleSheet,
+  sheetFromAnswer,
+} from "./supply_sheet.ts";
 
 // ───────────── types ─────────────
 
-export type LaneName = "datagokr" | "dasuan" | "ecos";
-export type Source = "fx" | "kamis" | "at" | "customs" | "china-list" | "china-article";
-export type Api = "at-trades" | "kamis-wholesale" | "kamis-retail" | "customs-nitem" | "customs-item" | "ecos" | "dasuan";
+export type LaneName = "datagokr" | "dasuan" | "ecos" | "moa" | "ai";
+export type Source = "fx" | "kamis" | "at" | "customs" | "china-list" | "china-article" | "supply-list" | "supply-sheet" | "insight";
+export type Api = "at-trades" | "kamis-wholesale" | "kamis-retail" | "customs-nitem" | "customs-item" | "ecos" | "dasuan" | "moa";
 
 export type Job = {
   job_key: string;
@@ -56,6 +73,15 @@ export type GradeRow = {
 export type FxRow = { rate_date: string; currency: Currency; krw: number };
 export type CustomsTotalRow = { ym: string; hs_code: string; weight_kg: number; value_usd: number };
 export type CustomsImportRow = CustomsTotalRow & { country_code: string; country_name: string };
+export type InsightRow = {
+  data_date: string;
+  kind: "ai" | "fallback";
+  headline: string;
+  points: InsightText["points"];
+  /** Fact key → the line given, for the facts the text quotes. */
+  used: Record<string, string>;
+  model: string | null;
+};
 export type MonthCheck = { hs_code: string; total_weight: number; total_value: number; country_weight: number; country_value: number; country_rows: number };
 
 /**
@@ -78,7 +104,7 @@ export interface Store {
   requeue(job: Job, runAfter: Date): Promise<void>;
   fail(job: Job, error: string, runAfter: Date, final: boolean): Promise<void>;
   /** Add calls to an API's counter for a Korean day and return the new total. */
-  bumpUsage(api: Api, day: string, calls: number): Promise<number>;
+  bumpUsage(api: Api | `gemini:${string}`, day: string, calls: number): Promise<number>;
   getState<T>(key: string): Promise<T | null>;
   setState(key: string, value: unknown): Promise<void>;
 
@@ -95,16 +121,32 @@ export interface Store {
   customsCheck(ym: string): Promise<MonthCheck[]>;
   setCustomsMonth(ym: string, confirmed: boolean, note: string | null): Promise<void>;
   latestConfirmedMonth(): Promise<string | null>;
+
+  /** Meetings whose supply sheet is already stored, read or typed in. */
+  supplyMeetings(): Promise<Set<string>>;
+  noteSupplySheet(notice: SupplyNotice): Promise<void>;
+  /** Stores a sheet the collector read; a row that exists stays as it is. */
+  addSupplyReport(row: SupplyReportRow): Promise<void>;
+
+  /** Everything the insight is written from, or null before anything was collected. */
+  insightRows(): Promise<InsightRows | null>;
+  insightFor(dataDate: string): Promise<InsightRow | null>;
+  saveInsight(row: InsightRow): Promise<void>;
 }
 
 export interface Http {
   get(url: string): Promise<{ status: number; text: string }>;
+  /** A picture's bytes in base64. */
+  getImage(url: string): Promise<{ status: number; type: string; base64: string }>;
 }
 
 export type CollectorDeps = {
   store: Store;
   http: Http;
   keys: { dataGoKr: string; ecos: string };
+  /** Without it (no key set) the insight is the default sentence and pictures stay unread. */
+  ai?: Ai | null;
+  models?: string[];
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   /** How long a tick works before it stops starting calls. */
@@ -118,7 +160,7 @@ export type TickReport = { planned: boolean; lanes: Record<LaneName, LaneReport>
 // ───────────── limits and schedule ─────────────
 
 /** Minimum gap between two requests of a lane. data.go.kr answers 429 to bursts. */
-export const LANE_SPACING_MS: Record<LaneName, number> = { datagokr: 1100, dasuan: 3000, ecos: 250 };
+export const LANE_SPACING_MS: Record<LaneName, number> = { datagokr: 1100, dasuan: 3000, ecos: 250, moa: 3000, ai: 3000 };
 
 /** Calls allowed per Korean day; data.go.kr gives 10,000 per API to a development account. */
 export const DAILY_LIMITS: Record<Api, number> = {
@@ -129,6 +171,7 @@ export const DAILY_LIMITS: Record<Api, number> = {
   "customs-item": 2000,
   ecos: 5000,
   dasuan: 20000,
+  moa: 200,
 };
 
 const API_SOURCES: Record<Api, Source[]> = {
@@ -139,16 +182,30 @@ const API_SOURCES: Record<Api, Source[]> = {
   "customs-item": ["customs"],
   ecos: ["fx"],
   dasuan: ["china-list", "china-article"],
+  moa: ["supply-list", "supply-sheet"],
 };
 
 /** Korean hours at which the day's sources are fetched again. */
 export const REFRESH_HOURS = [6, 7, 9, 11, 13, 15, 18, 21, 23];
 
-const PRIORITY = { refresh: 10, customsMonth: 20, customsHistory: 50, history: 100 } as const;
+const PRIORITY = { insight: 5, refresh: 10, customsMonth: 20, customsHistory: 50, history: 100 } as const;
 const DEFAULT_BUDGET_MS = 90_000;
 /** Time a call may need, spacing included; no new call starts with less left. */
 const CALL_RESERVE_MS = 8_000;
 const MAX_ATTEMPTS = 6;
+
+/** The insight waits this long after a refresh begins, so the morning's figures are in. */
+const INSIGHT_DELAY_MIN = 20;
+const INSIGHT_FROM_HOUR = 7;
+const MAX_INSIGHTS_PER_DAY = 2;
+/** The ministry sometimes dates a post weeks back, so the first pages are checked, not only the first. */
+const SUPPLY_LIST_PAGES = 3;
+
+const TRIES_PER_MODEL = 3;
+const AI_RETRY_MS = 5 * 60_000;
+/** The function is stopped 150 s after it starts; a model gets 100 s, less when the tick is already late. */
+const AI_TIMEOUT_MS = 100_000;
+const AI_DEADLINE_MS = 130_000;
 
 const URLS = {
   atTrades: "https://apis.data.go.kr/B552845/katSale/trades",
@@ -160,7 +217,7 @@ const URLS = {
 
 // ───────────── planning ─────────────
 
-type PlanState = { seeded?: boolean; slot?: string; chinaHour?: string; customsDay?: string };
+type PlanState = { seeded?: boolean; slot?: string; chinaHour?: string; customsDay?: string; supplyDay?: string; insightSlot?: string };
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -215,6 +272,20 @@ export async function plan(store: Store, now: Date): Promise<boolean> {
       true,
     );
     state.customsDay = today;
+  }
+
+  if (hour >= 6 && state.supplyDay !== today) {
+    await store.enqueue([{ job_key: "supply-list", source: "supply-list", lane: "moa", params: {}, priority: PRIORITY.refresh, sort_key: "" }], true);
+    state.supplyDay = today;
+  }
+
+  // Each refresh from 07:00 on may bring figures the stored insight does not have yet.
+  const settled = kstParts(new Date(now.getTime() - INSIGHT_DELAY_MIN * 60_000));
+  const insightHour = [...REFRESH_HOURS].reverse().find((h) => h >= INSIGHT_FROM_HOUR && h <= settled.hour);
+  const insightSlot = insightHour === undefined ? null : `${settled.date}T${pad2(insightHour)}`;
+  if (insightSlot && state.insightSlot !== insightSlot) {
+    await store.enqueue([{ job_key: "insight", source: "insight", lane: "ai", params: {}, priority: PRIORITY.insight, sort_key: "" }], true);
+    state.insightSlot = insightSlot;
   }
 
   const changed = JSON.stringify(state) !== before;
@@ -295,34 +366,66 @@ type JobCtx = {
   store: Store;
   keys: CollectorDeps["keys"];
   call(api: Api, url: string): Promise<string>;
+  image(url: string): Promise<AiPart>;
+  /** Ask the model whose turn it is; `tries` counts the answers that were no use so far. */
+  ask(tries: number, req: Pick<AiRequest, "parts" | "schema" | "thinking">): Promise<AskResult>;
+  today(): string;
   timeLeft(): number;
 };
 
-type Outcome = "done" | "partial";
+type AskResult = { kind: "ok"; json: unknown; model: string; tries: number } | { kind: "retry"; tries: number } | { kind: "gave-up" };
+
+/** "later" puts the job back for a few minutes, for a model that is busy. */
+type Outcome = "done" | "partial" | "later";
 type Handler = (job: Job, ctx: JobCtx) => Promise<Outcome>;
 
 /** One tick: plan, then work every lane until the time budget is spent. */
 export async function runTick(deps: CollectorDeps): Promise<TickReport> {
-  const deadline = deps.now() + (deps.budgetMs ?? DEFAULT_BUDGET_MS);
+  const started = deps.now();
+  const deadline = started + (deps.budgetMs ?? DEFAULT_BUDGET_MS);
   const planned = await plan(deps.store, new Date(deps.now()));
-  const lanes = deps.lanes ?? (["datagokr", "dasuan", "ecos"] as LaneName[]);
-  const reports = await Promise.all(lanes.map((lane) => runLane(lane, deps, deadline)));
+  const lanes = deps.lanes ?? (["datagokr", "dasuan", "ecos", "moa", "ai"] as LaneName[]);
+  const reports = await Promise.all(lanes.map((lane) => runLane(lane, deps, started, deadline)));
   return { planned, lanes: Object.fromEntries(lanes.map((l, i) => [l, reports[i]])) as Record<LaneName, LaneReport> };
 }
 
-async function runLane(lane: LaneName, deps: CollectorDeps, deadline: number): Promise<LaneReport> {
+async function runLane(lane: LaneName, deps: CollectorDeps, started: number, deadline: number): Promise<LaneReport> {
   const { store } = deps;
   const report: LaneReport = { done: 0, partial: 0, failed: 0, quota: [], errors: [] };
   const excluded = new Set<Source>();
   const scrub = scrubber(deps.keys);
   let lastCall = -Infinity;
 
+  const today = () => kstParts(new Date(deps.now())).date;
+  const models = deps.models?.length ? deps.models : DEFAULT_MODELS;
+
   const ctx: JobCtx = {
     store,
     keys: deps.keys,
+    today,
     timeLeft: () => deadline - deps.now(),
+    async image(url) {
+      const data = /^data:(image\/[a-z]+);base64,([\s\S]+)$/.exec(url);
+      if (data) return { inline_data: { mime_type: data[1], data: data[2] } };
+      if ((await store.bumpUsage("moa", today(), 1)) > DAILY_LIMITS.moa) throw new QuotaError("moa");
+      const res = await deps.http.getImage(url);
+      if (res.status !== 200) throw new Error(`moa answered HTTP ${res.status} for a picture`);
+      return { inline_data: { mime_type: res.type, data: res.base64 } };
+    },
+    async ask(tries, req) {
+      for (; deps.ai; tries = (Math.floor(tries / TRIES_PER_MODEL) + 1) * TRIES_PER_MODEL) {
+        const model = models[Math.floor(tries / TRIES_PER_MODEL)];
+        if (!model) break;
+        if ((await store.bumpUsage(`gemini:${model}`, quotaDay(new Date(deps.now())), 1)) > GEMINI_DAILY_LIMIT) continue;
+        const timeoutMs = Math.min(AI_TIMEOUT_MS, started + AI_DEADLINE_MS - deps.now());
+        const answer = await deps.ai.generate({ ...req, model, timeoutMs });
+        if (answer.kind === "unavailable") continue;
+        return answer.kind === "ok" ? { ...answer, model, tries } : { kind: "retry", tries: tries + 1 };
+      }
+      return { kind: "gave-up" };
+    },
     async call(api, url) {
-      const day = kstParts(new Date(deps.now())).date;
+      const day = today();
       if ((await store.bumpUsage(api, day, 1)) > DAILY_LIMITS[api]) throw new QuotaError(api);
       const wait = lastCall + LANE_SPACING_MS[lane] - deps.now();
       if (wait > 0) await deps.sleep(wait);
@@ -348,7 +451,7 @@ async function runLane(lane: LaneName, deps: CollectorDeps, deadline: number): P
         await store.complete(job);
         report.done++;
       } else {
-        await store.requeue(job, new Date(deps.now()));
+        await store.requeue(job, new Date(deps.now() + (outcome === "later" ? AI_RETRY_MS : 0)));
         report.partial++;
       }
     } catch (e) {
@@ -365,6 +468,7 @@ async function runLane(lane: LaneName, deps: CollectorDeps, deadline: number): P
       report.failed++;
       report.errors.push(`${job.job_key}: ${message}`);
     }
+    if (lane === "ai") break;
   }
   return report;
 }
@@ -616,6 +720,103 @@ const HANDLERS: Record<Source, Handler> = {
       own.map(row),
       derived.map(row),
     );
+    return "done";
+  },
+
+  async "supply-list"(_job, ctx) {
+    const found = new Map<string, SupplyNotice>();
+    for (let page = 0; page < SUPPLY_LIST_PAGES; page++) {
+      const html = await ctx.call("moa", listUrl(page));
+      if (!html.includes("sj_gztzle")) throw new Error(`supply list page ${page} had no posts; the page layout may have changed`);
+      for (const n of parseSupplyList(html)) if (!found.has(n.meeting)) found.set(n.meeting, n);
+    }
+    const known = await ctx.store.supplyMeetings();
+    for (const notice of found.values()) {
+      if (known.has(notice.meeting)) continue;
+      await ctx.store.noteSupplySheet(notice);
+      await ctx.store.enqueue(
+        [{ job_key: `supply-sheet:${notice.meeting}`, source: "supply-sheet", lane: "ai", params: { notice }, priority: PRIORITY.refresh, sort_key: notice.meeting }],
+        true,
+      );
+    }
+    return "done";
+  },
+
+  async "supply-sheet"(job, ctx) {
+    const p = job.params as { notice: SupplyNotice; tries?: number; first?: Sheet };
+    const post = readSheetPost(await ctx.call("moa", p.notice.url), p.notice.url);
+    if (post.table) {
+      const problem = checkSheet(post.table);
+      if (problem) throw new Error(`supply sheet ${p.notice.meeting}: ${problem}`);
+      await ctx.store.addSupplyReport(reportFromSheet(post.table, p.notice));
+      return "done";
+    }
+    if (!post.images.length) throw new Error(`supply sheet ${p.notice.meeting} had neither a table nor a picture`);
+
+    const parts: AiPart[] = [];
+    for (const url of post.images) parts.push(await ctx.image(url));
+    const answer = await ctx.ask(p.tries ?? 0, { parts: [...parts, { text: SHEET_PROMPT }], schema: SHEET_SCHEMA, thinking: "low" }); // copying a table needs little thought
+    // Not read today: the notice stays on the screen and tomorrow's list check queues it again.
+    if (answer.kind === "gave-up") return "done";
+    if (answer.kind === "retry") {
+      p.tries = answer.tries;
+      return "later";
+    }
+    p.tries = answer.tries;
+    const sheet = sheetFromAnswer(answer.json);
+    if (!sheet || checkSheet(sheet)) {
+      p.tries++;
+      return "later";
+    }
+    if (!p.first) {
+      p.first = sheet;
+      return "partial";
+    }
+    const settled = settleSheet(p.first, sheet);
+    if (!settled) {
+      delete p.first;
+      p.tries++;
+      return "later";
+    }
+    await ctx.store.addSupplyReport(reportFromSheet(settled, p.notice));
+    return "done";
+  },
+
+  async insight(job, ctx) {
+    const p = job.params as { tries?: number };
+    const rows = await ctx.store.insightRows();
+    const facts = rows ? buildFacts(rows) : [];
+    if (!rows || !facts.length) return "done";
+
+    const today = ctx.today();
+    const state = await ctx.store.getState<{ day: string; made: number }>("insight");
+    const made = state?.day === today ? state.made : 0;
+    const stored = await ctx.store.insightFor(rows.date);
+    if (stored?.kind === "ai") {
+      const lines = new Map<string, string>(facts.map((f) => [f.key, f.text]));
+      if (Object.entries(stored.used).every(([key, text]) => lines.get(key) === text)) return "done";
+    }
+    if (made >= MAX_INSIGHTS_PER_DAY) return "done";
+
+    // The screen has something to show while the model is asked; a text written today is better than the default sentence.
+    if (!made && stored?.kind !== "ai") {
+      const text = fallbackInsight(facts);
+      if (text) await ctx.store.saveInsight({ data_date: rows.date, kind: "fallback", ...text, used: usedFacts(text, facts), model: null });
+    }
+
+    const answer = await ctx.ask(p.tries ?? 0, { parts: [{ text: insightPrompt(rows.date, facts) }], schema: INSIGHT_SCHEMA });
+    if (answer.kind === "gave-up") return "done";
+    if (answer.kind === "retry") {
+      p.tries = answer.tries;
+      return "later";
+    }
+    const text = answer.json as InsightText;
+    if (checkInsight(text, facts).length) {
+      p.tries = answer.tries + 1;
+      return "later";
+    }
+    await ctx.store.saveInsight({ data_date: rows.date, kind: "ai", headline: text.headline, points: text.points.map(({ change, meaning }) => ({ change, meaning })), used: usedFacts(text, facts), model: answer.model });
+    await ctx.store.setState("insight", { day: today, made: made + 1 });
     return "done";
   },
 };

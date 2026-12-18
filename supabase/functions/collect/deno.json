@@ -1,5 +1,6 @@
 {
   "imports": {
+    "@std/encoding": "jsr:@std/encoding@1.0.10",
     "@supabase/server": "npm:@supabase/server@1.10.0",
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.1"
   }

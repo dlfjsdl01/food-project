@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { ChinaTable } from "@/components/dashboard/china-table";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DomesticTabs } from "@/components/dashboard/domestic-tabs";
+import { InsightCard } from "@/components/dashboard/insight-card";
 import { ImportsTable } from "@/components/dashboard/imports-table";
 import { FreshnessLine, KpiGrid, LateAlert, SectionHead, SupplyCard } from "@/components/dashboard/overview";
 import { TrendCharts } from "@/components/dashboard/trend-charts";
@@ -55,6 +56,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
         </Empty>
       ) : (
         <>
+          <InsightCard insight={view.insight} />
           <LateAlert alerts={view.alerts} />
           <FreshnessLine items={view.freshness} />
           <section className="mb-7">
@@ -65,9 +67,9 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
           <TrendCharts charts={view.charts} end={view.date} />
           <ImportsTable imports={view.imports} query={query} />
           <section className="mb-7">
-            <SectionHead title="중국 마늘 수급" description="중국 농업농촌부 마늘 수급표 · 발표될 때마다 입력한 값">
+            <SectionHead title="중국 마늘 수급" description="중국 농업농촌부 마늘 수급표 · 새로 발표되면 자동으로 읽어 옵니다">
               <Link href="/supply" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                새 발표 입력
+                발표 목록·고치기
               </Link>
             </SectionHead>
             <SupplyCard supply={view.supply} />

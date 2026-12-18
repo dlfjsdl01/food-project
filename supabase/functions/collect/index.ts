@@ -1,9 +1,11 @@
 // Collector tick, called by pg_cron every two minutes with the secret key.
 // See supabase/functions/_shared/collector.ts for the schedule and limits.
 
+import { encodeBase64 } from "@std/encoding/base64";
 import { withSupabase } from "@supabase/server";
 
 import { type LaneName, runTick } from "../_shared/collector.ts";
+import { geminiAi } from "../_shared/gemini.ts";
 import { supabaseStore } from "../_shared/store_supabase.ts";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; garlic-monitor/1.0; company-internal price board)";
@@ -12,6 +14,10 @@ const http = {
   async get(url: string) {
     const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20_000) });
     return { status: res.status, text: await res.text() };
+  },
+  async getImage(url: string) {
+    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20_000) });
+    return { status: res.status, type: res.headers.get("content-type")?.split(";")[0] ?? "image/png", base64: encodeBase64(await res.arrayBuffer()) };
   },
 };
 
@@ -29,11 +35,15 @@ const collect = {
     if (!dataGoKr || !ecos) {
       return Response.json({ error: "DATA_GO_KR_SERVICE_KEY and ECOS_API_KEY must be set as function secrets" }, { status: 500 });
     }
+    // Without a Gemini key everything else still runs; see `ai` in CollectorDeps.
+    const gemini = Deno.env.get("GEMINI_API_KEY")?.trim();
     const body = (await req.json().catch(() => ({}))) as { budgetMs?: number; lanes?: LaneName[] };
     const report = await runTick({
       store: supabaseStore(ctx.supabaseAdmin),
       http,
       keys: { dataGoKr, ecos },
+      ai: gemini ? geminiAi(gemini) : null,
+      models: Deno.env.get("GEMINI_MODELS")?.split(",").map((m) => m.trim()).filter(Boolean),
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       budgetMs: Math.min(Math.max(body.budgetMs ?? 90_000, 5_000), 100_000),
