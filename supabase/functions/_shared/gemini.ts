@@ -12,7 +12,7 @@ export type AiAnswer =
   | { kind: "ok"; json: unknown }
   /** Busy, slow or garbled: worth asking again later. */
   | { kind: "retry"; reason: string }
-  /** This model will not answer today: its quota is used up or it does not exist. */
+  /** This model will not answer today: its quota is used up, it does not exist, or it rejects this kind of request. */
   | { kind: "unavailable"; reason: string };
 
 export interface Ai {
@@ -41,7 +41,9 @@ export function geminiAi(key: string, doFetch: typeof fetch = fetch): Ai {
       } catch (e) {
         return { kind: "retry", reason: e instanceof Error ? e.name : "network error" };
       }
-      if (status === 404 || (status === 429 && /PerDay/i.test(body))) return { kind: "unavailable", reason: `HTTP ${status}` };
+      // A bad key is a 400 too, but no other model would take it either.
+      const rejected = status === 400 && !/API_KEY_INVALID/.test(body);
+      if (rejected || status === 404 || (status === 429 && /PerDay/i.test(body))) return { kind: "unavailable", reason: `HTTP ${status}` };
       if (status === 429 || status >= 500) return { kind: "retry", reason: `HTTP ${status}` };
       if (status !== 200) throw new Error(`Gemini answered HTTP ${status}`);
       try {

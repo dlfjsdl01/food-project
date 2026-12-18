@@ -105,3 +105,28 @@ describe("facts a text quotes", () => {
     expect(Object.keys(usedFacts(GOOD, facts)).sort()).toEqual(["cost.week", "fx.week", "origin.week", "wholesale.week"]);
   });
 });
+
+describe("review repairs", () => {
+  const fx = (dates: string[]): InsightRows => ({ date: dates.at(-1)!, china: [], fx: dates.map((date, i) => ({ date, krw: 200 + i * 10 })), wholesale: [], retail: [], imports: null, supply: null });
+
+  it("does not call a price from before a long gap a day or a week old", () => {
+    expect(buildFacts(fx(["2026-12-03", "2026-12-17"]))).toEqual([]);
+    // Friday to Monday is still "the day before"
+    expect(buildFacts(fx(["2026-12-11", "2026-12-14"])).map((f) => f.key)).toEqual(["fx.day"]);
+  });
+
+  const say = (change: string) => checkInsight({ ...GOOD, points: [{ ...GOOD.points[0], change }, GOOD.points[1]] }, facts);
+
+  it.each(["일주일 사이 들여오는 원가가 4.1% 내렸습니다.", "하루 사이 들여오는 원가가 2.6% 내렸습니다.", "일주일 사이 환율은 내린 반면 산지 값은 올랐습니다."])("refuses another item's or period's figure, and a reversed contrast: %s", (text) => {
+    expect(say(text)).not.toEqual([]);
+  });
+
+  it.each([
+    "일주일 사이 들여오는 원가는 2.6% 내렸습니다.",
+    "일주일 사이 산지 값이 4.1% 내렸지만 환율이 1.6% 오르면서 원가는 2.6%만 내렸습니다.",
+    "일주일 사이 원가는 4.1% 내린 산지 값보다 덜 내렸습니다.",
+    "일주일 사이 산지 값은 내린 반면 환율은 올랐습니다.",
+  ])("accepts figures credited to their own item: %s", (text) => {
+    expect(say(text)).toEqual([]);
+  });
+});

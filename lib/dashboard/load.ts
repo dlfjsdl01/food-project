@@ -43,6 +43,14 @@ async function all<T>(make: () => Query<T>): Promise<T[]> {
   }
 }
 
+/** For what the screen can do without: a failed read is logged and shown as nothing. */
+async function optional<T>(rows: Promise<T[]>): Promise<T[]> {
+  return rows.catch((e) => {
+    console.error("morning screen:", e);
+    return [];
+  });
+}
+
 /** Date windows of the daily sources: the last weeks, and the same weeks a year before when comparing with last year. */
 function windows(date: string, cmp: CmpKey): [string, string][] {
   const recent: [string, string] = [addDays(date, -45), date];
@@ -137,15 +145,17 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
         .order("hs_code"),
     ),
     all<SupplyReport>(() => db.from("china_supply_reports").select("*").order("published_on", { ascending: false })),
-    all<SupplyNoticeRow>(() => db.from("china_supply_notices").select("meeting,published_on").order("meeting")),
+    optional(all<SupplyNoticeRow>(() => db.from("china_supply_notices").select("meeting,published_on").order("meeting"))),
     // The latest morning shows the newest text, which can be a day or two behind the newest figure; a past day shows its own.
-    all<InsightRow>(() =>
-      db
-        .from("insights")
-        .select("data_date,kind,headline,points")
-        .gte("data_date", date === latest ? addDays(date, -INSIGHT_DAYS) : date)
-        .lte("data_date", date)
-        .order("data_date", { ascending: false }),
+    optional(
+      all<InsightRow>(() =>
+        db
+          .from("insights")
+          .select("data_date,kind,headline,points")
+          .gte("data_date", date === latest ? addDays(date, -INSIGHT_DAYS) : date)
+          .lte("data_date", date)
+          .order("data_date", { ascending: false }),
+      ),
     ),
   ]);
 
