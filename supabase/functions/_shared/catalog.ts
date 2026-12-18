@@ -9,9 +9,10 @@ export const JIN_PER_KG = 2;
 
 export type GradeKey = "mill" | "ybhj" | "hhj" | "zdhj" | "ls";
 
+// In the order 大蒜网 lists them, which is also smallest to largest bulb (and lowest to highest price), old crop last.
 export const GRADES: { key: GradeKey; ko: string; cn: string }[] = [
-  { key: "ybhj", ko: "일반 혼급", cn: "一般混级" },
   { key: "mill", ko: "깐마늘용 원료", cn: "米料" },
+  { key: "ybhj", ko: "일반 혼급", cn: "一般混级" },
   { key: "hhj", ko: "좋은 혼급", cn: "好混级" },
   { key: "zdhj", ko: "중대 혼급", cn: "中大混级" },
   { key: "ls", ko: "묵은 마늘 혼급", cn: "老蒜混级" },
