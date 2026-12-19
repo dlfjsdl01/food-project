@@ -87,9 +87,9 @@ export async function* answer(ask: Ask, opening: Promise<Desk>, question: string
 async function pick(ask: Ask, question: string, turns: Turn[], today: string, signal?: AbortSignal): Promise<Plan | null> {
   const messages = planMessages(question, turns, today);
   const reply = await ask(messages, { maxTokens: PLAN_TOKENS, signal });
-  const plan = readPlan(reply);
+  const plan = readPlan(reply, today);
   if (plan) return plan;
-  return readPlan(await ask([...messages, { role: "assistant", content: reply }, { role: "user", content: PLAN_AGAIN }], { maxTokens: PLAN_TOKENS, signal }));
+  return readPlan(await ask([...messages, { role: "assistant", content: reply }, { role: "user", content: PLAN_AGAIN }], { maxTokens: PLAN_TOKENS, signal }), today);
 }
 
 /** Never the question: only what kind of trouble it was. */

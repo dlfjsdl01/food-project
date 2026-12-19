@@ -43,6 +43,7 @@ describe("what may be shown", () => {
     ["a vague multiple", "평균의 두 배로 올랐습니다."],
     ["English", "average는 5,200원이었습니다."],
     ["a claim that there are no rows when there are", "죄송합니다만, 제공된 자료에는 전 해에 관한 내용이 없습니다."],
+    ["a claim that only some of the rows are there", "자료에 최근 30일 기간의 값만 나와 있습니다."],
     ["more than four sentences", "그렇습니다. 그렇습니다. 그렇습니다. 그렇습니다. 그렇습니다."],
     ["nothing", " "],
   ])("holds back %s", (_, text) => expect(problems(text)).not.toEqual([]));
