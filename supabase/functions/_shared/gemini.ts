@@ -1,9 +1,9 @@
 // Calls to the Gemini API (free tier; see docs/decisions/ai-generation.md).
 
-/** Newest first; the next one answers when the one before keeps failing. Overridden by the GEMINI_MODELS secret. */
-export const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"];
+/** The order the eval chose; the next one answers when the one before keeps failing. Overridden by the GEMINI_MODELS secret. */
+export const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash"];
 
-/** Calls allowed per model and quota day, failed ones included. The free tier gave gemini-3.8-flash 20; Google does not publish the others. */
+/** Calls allowed per model and quota day, failed ones included. The free tier gave each of the two 20. */
 export const GEMINI_DAILY_LIMIT = 18;
 
 export type AiPart = { text: string } | { inline_data: { mime_type: string; data: string } };
