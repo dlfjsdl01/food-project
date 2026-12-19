@@ -46,7 +46,7 @@ function DateBox({ date, latest, query, label, className }: { date: string; late
   );
 }
 
-export function DashboardHeader({ title, subtitle, date, latest, query }: { title: string; subtitle: string; date: string; latest: string; query: DashboardQuery }) {
+export function DashboardHeader({ title, subtitle, date, latest, query, isAdmin = false }: { title: string; subtitle: string; date: string; latest: string; query: DashboardQuery; isAdmin?: boolean }) {
   const [open, setOpen] = useState(false);
   const menu = useId();
   const box = { date, latest, query };
@@ -55,6 +55,7 @@ export function DashboardHeader({ title, subtitle, date, latest, query }: { titl
       <Link href="/supply" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>
         중국 수급표
       </Link>
+      {isAdmin ? <Link href="/admin" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>수집 관리자</Link> : null}
       <form action={signOut} className="contents">
         <Button type="submit" variant={button.variant} className={cn("font-semibold", button.className)}>
           로그아웃

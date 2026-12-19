@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { InsightRow, Job, LaneName, NewJob, Store } from "./collector.ts";
+import type { InsightRow, Job, LaneName, NewJob, ObservationRow, Store } from "./collector.ts";
 import { latestDataDate, loadInsightRows } from "./insight_source.ts";
 
 function check<T>(res: { data: T; error: { message: string } | null }, what: string): T {
@@ -57,14 +57,28 @@ export function supabaseStore(db: SupabaseClient): Store {
     async setState(key, value) {
       check(await db.from("collector_state").upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" }), "write collector_state");
     },
+    async recoveryJobs() {
+      const rows = check(await db.from("collector_recovery_jobs").select("job_key,source,lane,params,priority,sort_key"), "read collector recovery") as NewJob[];
+      return rows;
+    },
 
     async knownArticleIds(ids) {
       if (!ids.length) return new Set();
       const rows = check(await db.from("china_articles").select("article_id").in("article_id", ids), "read china_articles") as { article_id: number }[];
       return new Set(rows.map((r) => Number(r.article_id)));
     },
-    async saveChinaArticle(article, own, derived) {
-      check(await db.rpc("save_china_article", { p_article: article, p_own: own, p_derived: derived }), "save_china_article");
+    async storedChinaArticles(after, limit) {
+      return check(
+        await db.from("china_articles").select("article_id,region,title,price_date,published_at,url,body_text")
+          .gt("article_id", after).order("article_id").limit(limit),
+        "read china articles for reparse",
+      ) ?? [];
+    },
+    async saveChinaArticle(article, own, derived, observations: ObservationRow[], reparse = false) {
+      check(await db.rpc("save_china_article", {
+        p_article: article, p_own: own, p_derived: derived, p_reparse: reparse,
+        p_observations: observations.map(({ rawLine, ...row }) => ({ ...row, raw_line: rawLine })),
+      }), "save_china_article");
     },
     async replaceAtMarketDay(date, market, rows) {
       check(await db.rpc("replace_at_market_day", { p_date: date, p_market: market, p_rows: rows }), "replace_at_market_day");

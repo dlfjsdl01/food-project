@@ -36,13 +36,14 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims) redirect("/login");
+  const isAdmin = (auth.claims as { app_metadata?: { role?: string } }).app_metadata?.role === "admin";
 
   const cmp = pickCmp(first(sp.cmp));
   const query: DashboardQuery = { date: first(sp.date), cmp: cmp === DEFAULT_CMP ? undefined : cmp, ym: first(sp.ym), country: first(sp.country) };
   const input = await loadDashboard(supabase, { date: query.date, cmp, ym: query.ym ?? null, country: query.country ?? null });
   const view = buildDashboard(input);
   const { than, withIt } = CMP[view.cmp];
-  const header = <DashboardHeader title={view.title} subtitle={view.subtitle} date={view.date} latest={view.latest} query={query} />;
+  const header = <DashboardHeader title={view.title} subtitle={view.subtitle} date={view.date} latest={view.latest} query={query} isAdmin={isAdmin} />;
 
   if (view.beforeRecord) {
     return (

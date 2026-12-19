@@ -11,8 +11,8 @@ import { supabaseStore } from "../_shared/store_supabase.ts";
 const USER_AGENT = "Mozilla/5.0 (compatible; garlic-monitor/1.0; company-internal price board)";
 
 const http = {
-  async get(url: string) {
-    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20_000) });
+  async get(url: string, timeoutMs = 20_000) {
+    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });
     return { status: res.status, text: await res.text() };
   },
   async getImage(url: string) {

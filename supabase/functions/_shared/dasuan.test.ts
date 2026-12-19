@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gradePricesForArticle, parseArticle, parseListPage, settleYear } from "./dasuan.ts";
+import { gradePricesForArticle, observationsForArticle, parseArticle, parseListPage, settleYear } from "./dasuan.ts";
 
 // Trimmed copies of the page structure 大蒜网 serves (2026-12), with made-up prices.
 const LIST_HTML = `
@@ -133,5 +133,26 @@ describe("大蒜网 article", () => {
     expect(own).toEqual([
       expect.objectContaining({ grade: "ybhj", low: 1.7, high: 1.7, storage: "库外" }),
     ]);
+  });
+
+  it("separates storage and ignores conflicting, inverted and shoot quotes", () => {
+    const article = parseArticle(JINXIANG_HTML);
+    article.lines = [
+      "苍山芦柞：", "库内：", "市场货：2.10-2.20元/斤。", "市场货：2.30-2.40元/斤。",
+      "库外：", "市场货：2.50元/斤左右。", "红根蒜苗：0.50-0.60元/斤。", "白皮蒜种：2.40元/斤。",
+      "新蒜6.5cm：3.00-2.00元/斤。", "一般混级：1.10元/斤。", "交易价格（官网报价）：", "6.5cm：2.10元/斤。",
+    ];
+    expect(observationsForArticle(article)).toEqual([expect.objectContaining({
+      section: "苍山芦柞", storage: "库外", label: "市场货", approximate: true, low: 2.5,
+    })]);
+  });
+
+  it("keeps diameter and type lines out of the five grades", () => {
+    const article = parseArticle(JINXIANG_HTML.replace("<p>交易价格（官网报价）：</p>", "<p>直径：6.0-6.5元/斤。</p><p>红皮蒜：5.0元/斤。</p><p>交易价格（官网报价）：</p>"));
+    expect(gradePricesForArticle(article).own.every((p) => !p.rawLine.includes("直径") && !p.rawLine.includes("红皮"))).toBe(true);
+    expect(observationsForArticle(article)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "diameter", low: 6, high: 6.5, unit: "元/斤" }),
+      expect.objectContaining({ kind: "type", low: 5, high: 5, unit: "元/斤" }),
+    ]));
   });
 });

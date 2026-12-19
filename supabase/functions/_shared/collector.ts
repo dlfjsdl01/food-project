@@ -11,7 +11,7 @@ import { AT_MARKETS, HS_CODES, KAMIS_SERIES, RECORD_START } from "./catalog.ts";
 import { COUNTRY_CODES } from "./countries.ts";
 import { parseCustomsXml } from "./customs.ts";
 import { dataGoKrBody } from "./datagokr.ts";
-import { gradePricesForArticle, type GradePrice, listPageUrl, parseArticle, parseListPage } from "./dasuan.ts";
+import { gradePricesForArticle, observationsForArticle, type GradePrice, type ParsedArticle, type PriceObservation, listPageUrl, parseArticle, parseListPage } from "./dasuan.ts";
 import { type Currency, ECOS_ITEMS, ECOS_TABLE, parseEcosRows } from "./ecos.ts";
 import { type Ai, type AiPart, type AiRequest, DEFAULT_MODELS, GEMINI_DAILY_LIMIT, quotaDay } from "./gemini.ts";
 import { INSIGHT_SCHEMA, type InsightRows, type InsightText, buildFacts, checkInsight, fallbackInsight, insightPrompt, usedFacts } from "./insight.ts";
@@ -35,7 +35,7 @@ import {
 // ───────────── types ─────────────
 
 export type LaneName = "datagokr" | "dasuan" | "ecos" | "moa" | "ai";
-export type Source = "fx" | "kamis" | "at" | "customs" | "china-list" | "china-article" | "supply-list" | "supply-sheet" | "insight";
+export type Source = "fx" | "kamis" | "at" | "customs" | "china-list" | "china-article" | "china-reparse" | "supply-list" | "supply-sheet" | "insight";
 export type Api = "at-trades" | "kamis-wholesale" | "kamis-retail" | "customs-nitem" | "customs-item" | "ecos" | "dasuan" | "moa";
 
 export type Job = {
@@ -70,6 +70,7 @@ export type GradeRow = {
   raw_name: string;
   raw_line: string;
 };
+export type ObservationRow = PriceObservation & { article_id: number; price_date: string; region: string };
 export type FxRow = { rate_date: string; currency: Currency; krw: number };
 export type CustomsTotalRow = { ym: string; hs_code: string; weight_kg: number; value_usd: number };
 export type CustomsImportRow = CustomsTotalRow & { country_code: string; country_name: string };
@@ -107,10 +108,13 @@ export interface Store {
   bumpUsage(api: Api | `gemini:${string}`, day: string, calls: number): Promise<number>;
   getState<T>(key: string): Promise<T | null>;
   setState(key: string, value: unknown): Promise<void>;
+  /** Failed jobs and data gaps that can be retried without making a duplicate job. */
+  recoveryJobs(): Promise<NewJob[]>;
 
   knownArticleIds(ids: number[]): Promise<Set<number>>;
+  storedChinaArticles(after: number, limit: number): Promise<ChinaArticleRow[]>;
   /** Own grades replace what is stored; derived grades only fill gaps. */
-  saveChinaArticle(article: ChinaArticleRow, own: GradeRow[], derived: GradeRow[]): Promise<void>;
+  saveChinaArticle(article: ChinaArticleRow, own: GradeRow[], derived: GradeRow[], observations: ObservationRow[], reparse?: boolean): Promise<void>;
   replaceAtMarketDay(date: string, market: string, rows: AtTradeRow[]): Promise<void>;
   upsertKamis(rows: KamisRow[]): Promise<void>;
   upsertFx(rows: FxRow[]): Promise<void>;
@@ -135,7 +139,7 @@ export interface Store {
 }
 
 export interface Http {
-  get(url: string): Promise<{ status: number; text: string }>;
+  get(url: string, timeoutMs?: number): Promise<{ status: number; text: string }>;
   /** A picture's bytes in base64. */
   getImage(url: string): Promise<{ status: number; type: string; base64: string }>;
 }
@@ -193,6 +197,8 @@ const DEFAULT_BUDGET_MS = 90_000;
 /** Time a call may need, spacing included; no new call starts with less left. */
 const CALL_RESERVE_MS = 8_000;
 const MAX_ATTEMPTS = 6;
+/** The recovery view supplies later batches, including legacy installations. */
+const BACKFILL_DAYS_PER_PLAN = 14;
 
 /** The insight waits this long after a refresh begins, so the morning's figures are in. */
 const INSIGHT_DELAY_MIN = 20;
@@ -217,7 +223,14 @@ const URLS = {
 
 // ───────────── planning ─────────────
 
-type PlanState = { seeded?: boolean; slot?: string; chinaHour?: string; customsDay?: string; supplyDay?: string; insightSlot?: string };
+type PlanState = {
+  seeded?: boolean;
+  slot?: string;
+  chinaHour?: string;
+  customsDay?: string;
+  supplyDay?: string;
+  insightSlot?: string;
+};
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -232,6 +245,11 @@ export async function plan(store: Store, now: Date): Promise<boolean> {
   if (state.slot !== slot) {
     await store.enqueue(refreshJobs(today), true);
     state.slot = slot;
+
+    // Re-plan only failed/incomplete work returned by the database view. This
+    // keeps an HTTP 500 from becoming a permanently failed, invisible row.
+    const recovery = state.seeded ? await store.recoveryJobs() : [];
+    if (recovery.length) await store.enqueue(recovery, true);
   }
 
   const chinaHour = `${today}T${pad2(hour)}`;
@@ -334,7 +352,8 @@ function historyJobs(today: string): NewJob[] {
       });
     }
   }
-  for (let date = RECORD_START; date <= addDays(today, -3); date = addDays(date, 1)) {
+  const end = addDays(RECORD_START, BACKFILL_DAYS_PER_PLAN - 1);
+  for (let date = RECORD_START; date <= end && date <= addDays(today, -3); date = addDays(date, 1)) {
     jobs.push({ job_key: `at:${date}`, source: "at", lane: "datagokr", params: { date, backfill: true }, priority: PRIORITY.history, sort_key: date });
   }
   const lastMonth = addMonths(monthOf(today), -1);
@@ -355,6 +374,8 @@ function historyJobs(today: string): NewJob[] {
 }
 
 // ───────────── running ─────────────
+
+class BudgetError extends Error {}
 
 class QuotaError extends Error {
   constructor(readonly api: Api) {
@@ -425,17 +446,21 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
       return { kind: "gave-up" };
     },
     async call(api, url) {
-      const day = today();
-      if ((await store.bumpUsage(api, day, 1)) > DAILY_LIMITS[api]) throw new QuotaError(api);
-      const wait = lastCall + LANE_SPACING_MS[lane] - deps.now();
-      if (wait > 0) await deps.sleep(wait);
-      lastCall = deps.now();
-      let res = await deps.http.get(url);
-      if (res.status === 429) {
-        await deps.sleep(5_000);
-        await store.bumpUsage(api, day, 1);
+      const request = async () => {
+        const wait = lastCall + LANE_SPACING_MS[lane] - deps.now();
+        if (wait > 0) await deps.sleep(wait);
+        if (ctx.timeLeft() < 5_000) throw new BudgetError();
+        if ((await store.bumpUsage(api, today(), 1)) > DAILY_LIMITS[api]) throw new QuotaError(api);
         lastCall = deps.now();
-        res = await deps.http.get(url);
+        const limit = api === "at-trades" || api.startsWith("kamis-") ? 35_000 : 20_000;
+        const available = ctx.timeLeft() - 3_000; // leave room to persist the cursor
+        if (available < 1_000) throw new BudgetError();
+        return deps.http.get(url, Math.min(limit, available));
+      };
+      let res = await request();
+      if (res.status === 429 && ctx.timeLeft() > 12_000) {
+        await deps.sleep(5_000);
+        res = await request();
       }
       if (res.status !== 200) throw new Error(`${api} answered HTTP ${res.status}`);
       return res.text;
@@ -455,6 +480,11 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
         report.partial++;
       }
     } catch (e) {
+      if (e instanceof BudgetError) {
+        await store.requeue(job, new Date(deps.now()));
+        report.partial++;
+        break;
+      }
       if (e instanceof QuotaError) {
         for (const s of API_SOURCES[e.api]) excluded.add(s);
         if (!report.quota.includes(e.api)) report.quota.push(e.api);
@@ -465,6 +495,9 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
       const final = job.attempts >= MAX_ATTEMPTS;
       const backoff = Math.min(5 * 60_000 * 2 ** (job.attempts - 1), 6 * 60 * 60_000);
       await store.fail(job, message, new Date(deps.now() + backoff), final);
+      // Do not fan out an upstream outage across hundreds of historical dates.
+      // Other sources still get a turn in this tick.
+      if (job.source === "at" || job.source === "kamis") excluded.add(job.source);
       report.failed++;
       report.errors.push(`${job.job_key}: ${message}`);
     }
@@ -534,6 +567,10 @@ const HANDLERS: Record<Source, Handler> = {
         "cond[item_cd::EQ]": p.item,
       });
       const { total, items } = dataGoKrJson(`kamis-${p.kind}`, await ctx.call(`kamis-${p.kind}`, url));
+      if (page === 1 && total === 0 && p.item === "258" && p.to === ctx.today() && p.from <= addDays(ctx.today(), -14)) {
+        throw new Error("kamis empty recent survey window");
+      }
+      if (items.length < 1000 && (page - 1) * 1000 + items.length < total) throw new Error("kamis incomplete page");
       await ctx.store.upsertKamis(mapKamisItems(items, p.kind));
       p.page = page + 1;
       if (items.length < 1000 || page * 1000 >= total) return "done";
@@ -558,12 +595,13 @@ const HANDLERS: Record<Source, Handler> = {
         });
         const body = dataGoKrJson("at-trades", await ctx.call("at-trades", url));
         items.push(...body.items);
-        if (body.items.length < 1000 || page * 1000 >= body.total) break;
+        if (body.items.length < 1000 || page * 1000 >= body.total) {
+          if (items.length !== body.total) throw new Error("at-trades incomplete market");
+          break;
+        }
       }
       await ctx.store.replaceAtMarketDay(p.date, market, mapAtItems(items, p.date, market));
       p.next = i + 1;
-      // 서울가락 trades garlic every market day; nothing there means the markets were closed.
-      if (p.backfill && i === 0 && items.length === 0) return "done";
     }
     return "done";
   },
@@ -646,10 +684,10 @@ const HANDLERS: Record<Source, Handler> = {
   },
 
   async "china-list"(job, ctx) {
-    const p = job.params as { page: number; backfill?: boolean };
+    const p = job.params as { page: number; backfill?: boolean; rescan?: boolean };
     const items = parseListPage(await ctx.call("dasuan", listPageUrl(p.page)));
     if (!items.length) {
-      if (p.backfill) return "done"; // past the last page
+      if (p.backfill && !p.rescan) return "done"; // past the last page
       throw new Error(`大蒜网 list page ${p.page} had no articles; the page layout may have changed`);
     }
     const tracked = items.filter((i) => i.region && i.priceDate && i.priceDate >= RECORD_START);
@@ -665,8 +703,16 @@ const HANDLERS: Record<Source, Handler> = {
           priority: job.priority,
           sort_key: i.priceDate!,
         })),
-      false,
+      !!p.rescan,
     );
+    if (p.rescan) {
+      const oldest = items.flatMap((i) => i.priceDate ? [i.priceDate] : []).sort()[0];
+      if (!oldest) throw new Error("china-list has no dated entries");
+      if (oldest < RECORD_START) return "done";
+      if (p.page >= 1000) throw new Error("china-list archive limit reached");
+      p.page++;
+      return "partial";
+    }
     if (p.backfill) {
       const oldest = items.map((i) => i.priceDate).filter((d): d is string => !!d).sort()[0];
       if (!oldest || oldest >= RECORD_START) {
@@ -695,6 +741,7 @@ const HANDLERS: Record<Source, Handler> = {
     if (!article.lines.length) throw new Error(`大蒜网 article ${p.id} had no body; the page layout may have changed`);
     if (!article.region || !article.priceDate) return "done"; // retitled into something we do not track
     const { own, derived } = gradePricesForArticle(article);
+    const observations = observationsForArticle(article);
     const row = (g: GradePrice): GradeRow => ({
       price_date: article.priceDate!,
       region: g.region,
@@ -719,8 +766,32 @@ const HANDLERS: Record<Source, Handler> = {
       },
       own.map(row),
       derived.map(row),
+      observations.map((o) => ({ ...o, article_id: p.id, price_date: article.priceDate!, region: article.region! })),
     );
     return "done";
+  },
+
+  async "china-reparse"(job, ctx) {
+    const p = job.params as { after?: number };
+    const batch = await ctx.store.storedChinaArticles(p.after ?? 0, 30);
+    for (const saved of batch) {
+      if (ctx.timeLeft() < CALL_RESERVE_MS) return "partial";
+      const article: ParsedArticle = {
+        title: saved.title, priceDate: saved.price_date, region: saved.region as ParsedArticle["region"],
+        publishedAt: saved.published_at, lines: saved.body_text.split("\n").filter(Boolean),
+      };
+      const { own, derived } = gradePricesForArticle(article);
+      const row = (g: GradePrice): GradeRow => ({
+        price_date: saved.price_date, region: g.region, grade: g.grade, low: g.low, high: g.high,
+        article_id: saved.article_id, section: g.section, storage: g.storage, raw_name: g.rawName, raw_line: g.rawLine,
+      });
+      const obs = observationsForArticle(article).map((o) => ({
+        ...o, article_id: saved.article_id, price_date: saved.price_date, region: saved.region,
+      }));
+      await ctx.store.saveChinaArticle(saved, own.map(row), derived.map(row), obs, true);
+      p.after = saved.article_id;
+    }
+    return batch.length < 30 ? "done" : "partial";
   },
 
   async "supply-list"(_job, ctx) {

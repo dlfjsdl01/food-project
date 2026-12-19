@@ -35,6 +35,19 @@ export type GradePrice = {
   rawLine: string;
 };
 
+export type PriceObservation = {
+  kind: "diameter" | "type" | "other";
+  section: string;
+  storage: string;
+  processing: string;
+  approximate: boolean;
+  label: string;
+  low: number | null;
+  high: number | null;
+  unit: string | null;
+  rawLine: string;
+};
+
 const TITLE_RE = /^(\d{4})年(\d{1,2})月(\d{1,2})日(.+?)大蒜最新价格$/;
 
 function decodeEntities(text: string): string {
@@ -206,4 +219,44 @@ export function gradePricesForArticle(article: ParsedArticle): { own: GradePrice
     derived.push(...pick(sub.key, lines.filter((l) => l.section === section)));
   }
   return { own, derived };
+}
+
+/** Non-grade lines are retained separately and never become one of five grades. */
+export function observationsForArticle(article: ParsedArticle): PriceObservation[] {
+  const seen = new Map<string, PriceObservation | null>();
+  let section = "", storage = "", processing = "";
+  for (const value of article.lines) {
+    const line = value.trim();
+    if (line.includes("交易价格") || line.startsWith("备注")) break;
+    const heading = HEADING_RE.exec(line)?.[1]?.trim();
+    if (heading) {
+      if (/^库[内外]蒜?$/.test(heading)) {
+        storage = heading;
+        processing = "";
+      } else if (/^(精加工|加工货)$/.test(heading)) {
+        processing = heading;
+      } else {
+        section = heading;
+        storage = processing = "";
+      }
+      continue;
+    }
+    const match = /^([^:：]{1,32})[：:]\s*(\d+(?:\.\d+)?)(?:\s*[-—–~～－至]\s*(\d+(?:\.\d+)?))?\s*(元[/／](?:斤|公斤|kg))(左右)?[。；;]?$/.exec(line);
+    if (!match) continue;
+    const label = match[1].replace(/\s+/g, "");
+    if (GRADE_ALIASES[label] || /蒜苗|蒜薹|蒜苔|种子|蒜种|蒜黄|蒜青/.test(label)) continue;
+    const low = Number(match[2]), high = Number(match[3] ?? match[2]);
+    if (!(low > 0 && high >= low && Number.isFinite(high))) continue;
+    const kind = /直径|规格|尺寸|厘米|\dcm/i.test(label) ? "diameter" : /蒜|混级|红皮|白皮|市场货|印尼货|统货|小三级|品种/.test(label) ? "type" : "other";
+    if (kind === "other") continue;
+    const unit = match[4].replace("／", "/");
+    const key = JSON.stringify([section, storage, processing, label, unit]);
+    const prev = seen.get(key);
+    if (prev === null || (prev && (prev.low !== low || prev.high !== high || prev.approximate !== !!match[5]))) {
+      seen.set(key, null); // conflicting quotes in one block have no single reliable price
+      continue;
+    }
+    seen.set(key, { kind, label, low, high, unit, section, storage, processing, approximate: !!match[5], rawLine: line });
+  }
+  return [...seen.values()].filter((value): value is PriceObservation => value !== null);
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type ChinaArticleRow,
+  type ObservationRow,
   type CustomsImportRow,
   type CustomsTotalRow,
   type GradeRow,
@@ -24,6 +26,9 @@ type StoredJob = Job & { status: "pending" | "running" | "done" | "failed"; run_
 
 class FakeStore implements Store {
   jobs = new Map<string, StoredJob>();
+  recovery: NewJob[] = [];
+  saved: ChinaArticleRow[] = [];
+  observations: ObservationRow[] = [];
   usage = new Map<string, number>();
   state = new Map<string, unknown>();
   articles = new Map<number, { region: string; price_date: string }>();
@@ -65,6 +70,8 @@ class FakeStore implements Store {
     for (const j of jobs) {
       const old = this.jobs.get(j.job_key);
       if (old && (!refresh || old.status === "running")) continue;
+      if (old && ["at", "kamis", "china-article", "china-list", "china-reparse"].includes(old.source)
+        && (old.status === "pending" || (old.status === "failed" && old.run_after > this.clock.t))) continue;
       this.jobs.set(j.job_key, {
         ...j,
         params: structuredClone(j.params),
@@ -114,10 +121,17 @@ class FakeStore implements Store {
   async setState(key: string, value: unknown) {
     this.state.set(key, structuredClone(value));
   }
+  async recoveryJobs() {
+    return this.recovery;
+  }
   async knownArticleIds(ids: number[]) {
     return new Set(ids.filter((id) => this.articles.has(id)));
   }
-  async saveChinaArticle(a: { article_id: number; region: string; price_date: string }, own: GradeRow[], derived: GradeRow[]) {
+  async storedChinaArticles(after: number, limit: number) {
+    return this.saved.filter((r) => r.article_id > after).slice(0, limit);
+  }
+  async saveChinaArticle(a: { article_id: number; region: string; price_date: string }, own: GradeRow[], derived: GradeRow[], observations: ObservationRow[]) {
+    this.observations.push(...observations);
     this.articles.set(a.article_id, a);
     for (const g of own) this.grades.set(`${g.price_date}|${g.region}|${g.grade}`, g);
     for (const g of derived) {
@@ -297,7 +311,10 @@ describe("data.go.kr lane", () => {
     await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
     await seedOnly(store, [{ job_key: "at:2025-03-02", source: "at", lane: "datagokr", params: { date: "2025-03-02", backfill: true }, priority: 100, sort_key: "2025-03-02" }]);
     const raw: string[] = [];
-    const http = fakeHttp(clock, [(u) => (u.pathname.endsWith("/katSale/trades") ? { status: 200, text: dg([]) } : undefined)]);
+    const http = fakeHttp(clock, [(u) => {
+      const market = u.searchParams.get("cond[whsl_mrkt_cd::EQ]")!;
+      return { status: 200, text: dg(market === "110001" ? [] : [garlicRow(market)]) };
+    }]);
     const get = http.get;
     http.get = async (url: string) => {
       raw.push(url);
@@ -306,8 +323,10 @@ describe("data.go.kr lane", () => {
 
     await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
 
-    // 가락 had no garlic that day: a market holiday, so the other 31 markets are not called
-    expect(raw).toHaveLength(1);
+    // The market set, not the first market alone, determines completion.
+    expect(raw).toHaveLength(32);
+    expect(store.marketDays.get("2025-03-02|110001")).toBe(0);
+    expect([...store.marketDays.values()].filter(Boolean)).toHaveLength(31);
     expect(raw[0]).toContain("serviceKey=dg%2Bkey%2F%3D");
     expect(raw[0]).toContain("cond[trd_clcln_ymd::EQ]=2025-03-02");
     expect(raw[0]).toContain("cond[gds_lclsf_cd::EQ]=12");
@@ -354,6 +373,68 @@ describe("data.go.kr lane", () => {
     expect(job.last_error).toContain("error sending request");
     expect(job.last_error).not.toContain("dg+key");
     expect(job.last_error).not.toContain("dg%2Bkey");
+  });
+
+  it("stops an HTTP 500 job after six attempts without writing a response", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
+    await seedOnly(store, [{ job_key: "kamis:retail:258:recent", source: "kamis", lane: "datagokr", params: { kind: "retail", item: "258", from: "2026-12-04", to: "2026-12-18" }, priority: 10, sort_key: "" }]);
+    const http = fakeHttp(clock, [() => ({ status: 500, text: "temporary gateway failure" })]);
+    for (let i = 0; i < 6; i++) {
+      await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
+      const job = store.jobs.get("kamis:retail:258:recent")!;
+      if (job.status === "failed") break;
+      clock.t = job.run_after + 1;
+    }
+    expect(store.jobs.get("kamis:retail:258:recent")).toMatchObject({ status: "failed", attempts: 6 });
+    expect(store.kamis).toHaveLength(0);
+  });
+
+  it("preserves a waiting retry across a refresh slot and revives a due historical job", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    const past: NewJob = { job_key: "at:2025-04-12", source: "at", lane: "datagokr", params: { date: "2025-04-12", next: 7 }, priority: 30, sort_key: "2025-04-12" };
+    await store.enqueue([past], false);
+    await plan(store, new Date(clock.t));
+    const until = clock.t + 3 * 3600_000;
+    Object.assign(store.jobs.get("at:2026-12-18")!, { attempts: 4, run_after: until });
+    Object.assign(store.jobs.get(past.job_key)!, { attempts: 6, status: "failed", run_after: clock.t });
+    store.recovery = [past];
+    clock.t += 2 * 3600_000;
+    await plan(store, new Date(clock.t));
+    expect(store.jobs.get("at:2026-12-18")).toMatchObject({ attempts: 4, run_after: until });
+    expect(store.jobs.get(past.job_key)).toMatchObject({ attempts: 0, params: { next: 7 }, status: "pending" });
+  });
+
+  it("does not start another aT date on an incomplete response or record the market as closed", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", customsDay: "2026-12-18" });
+    await seedOnly(store, ["2026-02-15", "2026-02-19"].map((date) => ({
+      job_key: "at:" + date, source: "at", lane: "datagokr", params: { date }, priority: 30, sort_key: date,
+    })));
+    const http = fakeHttp(clock, [() => ({ status: 200, text: dg([], 1) })]);
+    await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
+    expect(http.calls).toHaveLength(1);
+    expect(store.marketDays.size).toBe(0);
+    expect(store.jobs.get("at:2026-02-19")?.last_error).toContain("incomplete");
+  });
+
+  it("resumes parsing stored China rows from the cursor without requesting the source", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
+    store.saved = [1, 2].map((article_id) => ({
+      region: "laiwu", article_id, price_date: "2026-12-17", published_at: null, title: "莱芜", url: "",
+      body_text: "莱芜羊里：\n库内：\n6.0cm：2.50元/斤左右。",
+    }));
+    await seedOnly(store, [{ job_key: "china-reparse:v1", source: "china-reparse", lane: "dasuan", params: { after: 1 }, priority: 40, sort_key: "" }]);
+    const http = fakeHttp(clock, []);
+    await runTick(deps(store, http, clock, { lanes: ["dasuan"] }));
+    expect(http.calls).toHaveLength(0);
+    expect(store.observations).toEqual([expect.objectContaining({ article_id: 2, kind: "diameter", section: "莱芜羊里", storage: "库内", low: 2.5, approximate: true })]);
+    expect(store.grades.size).toBe(0);
   });
 });
 
