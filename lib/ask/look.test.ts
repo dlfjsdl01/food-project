@@ -89,6 +89,27 @@ it("sets this year's supply table against last year's when asked whether there i
   expect(table(await ask({ kind: "supply", when: ["ago:365"] }))!.columns.at(-1)!.label).toBe("26년 9월 발표");
 });
 
+it("gives the writer no figure that the table does not show", async () => {
+  const digits = (s: string) => (s.match(/\d[\d,]*\.?\d*(?=\s*(?:원|톤|위안|%|만 톤|만 무|kg))/g) ?? []).filter((n) => n !== "1");
+  for (const p of [
+    { items: ["at.peeled"], when: ["latest"] },
+    { items: ["at.peeled"], when: ["2026-03-W2"] },
+    { items: ["at.peeled"], when: ["2026"], rank: "high" },
+    { items: ["cn.jinxiang.ybhj"], when: ["2026-09"] },
+    { items: ["cn.jinxiang.ybhj", "at.peeled"], when: ["past:30"] },
+    { items: ["at.peeled"], when: ["2026-03-10", "2026-04-10"] },
+    { kind: "imports", when: ["past:90"], by: "country" },
+    { kind: "supply" },
+  ]) {
+    const f = await ask({ kind: "value", ...p });
+    if (f.kind !== "facts") throw new Error("said");
+    const seen = JSON.stringify(f.evidence);
+    // a difference is the one thing worked out from the table and not in it; so is how far two figures stand apart
+    const given = f.facts.filter((x) => !x.dir).map((x) => x.text).join(" ");
+    for (const n of digits(given)) expect(seen, `${n} of ${JSON.stringify(p)}`).toContain(n);
+  }
+});
+
 describe("what is not answered", () => {
   it("shows the same four things whatever they say, for a question about buying", async () => {
     const f = await ask({ kind: "buy", items: ["at.peeled"] });

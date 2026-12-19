@@ -186,8 +186,9 @@ async function valueOn(desk: Desk, item: Item, date: string): Promise<DayPoint |
   return (await item.load(desk.db, addDays(date, -NEAR_DAYS), to)).at(-1) ?? null;
 }
 
-const factOn = (item: Item, p: DayPoint, lead = ""): Fact => ({ text: `${item.name}, ${lead}${ymd(p.date)}: ${said(item, p.value)}${p.note ? `, ${p.note}` : ""}`, dates: [p.date], item: item.name });
-const nowFact = (item: Item, p: DayPoint): Fact => ({ text: `${item.name}, 지금(가장 최근 값, ${ymd(p.date)}): ${said(item, p.value)}${p.note ? `, ${p.note}` : ""}`, dates: [p.date], item: item.name, tag: "now" });
+/** `noted`: with the day's second figure, only where the table shows it too. */
+const factOn = (item: Item, p: DayPoint, lead = "", noted = false): Fact => ({ text: `${item.name}, ${lead}${ymd(p.date)}: ${said(item, p.value)}${noted && p.note ? `, ${p.note}` : ""}`, dates: [p.date], item: item.name });
+const nowFact = (item: Item, p: DayPoint, noted = false): Fact => ({ text: `${item.name}, 지금(가장 최근 값, ${ymd(p.date)}): ${said(item, p.value)}${noted && p.note ? `, ${p.note}` : ""}`, dates: [p.date], item: item.name, tag: "now" });
 
 /** "지금 값은 2025년 12월 7일(일)보다 10.0% 높음 (500원 차이)" */
 function changeFact(item: Item, subject: string, than: string, now: number, then: number, dates: string[], tag?: Fact["tag"]): Fact[] {
@@ -228,7 +229,7 @@ async function onDay(desk: Desk, item: Item, when: When): Promise<Found> {
     return done(
       "가장 최근 값",
       [row("지금", now, true), ...past.map(({ label, p }) => row(label, p, false))],
-      [nowFact(item, now), ...past.flatMap(({ label, p }) => [factOn(item, p, `${label} `), ...changeFact(item, "지금 값은", `${label}(${ymd(p.date)})`, now.value, p.value, [now.date, p.date], "now")])],
+      [nowFact(item, now, true), ...past.flatMap(({ label, p }) => [factOn(item, p, `${label} `, true), ...changeFact(item, "지금 값은", `${label}(${ymd(p.date)})`, now.value, p.value, [now.date, p.date], "now")])],
     );
   }
 
@@ -238,11 +239,11 @@ async function onDay(desk: Desk, item: Item, when: When): Promise<Found> {
   const other = p.date !== target;
   const facts: Fact[] = [];
   if (other) facts.push({ text: `물어본 때는 ${ymd(target)}인데 그날 값이 없어, 그 앞의 가장 가까운 날인 ${ymd(p.date)} 값을 찾음`, dates: [target, p.date] });
-  facts.push(factOn(item, p, when.kind === "ago" ? `${labelOf(when)} ` : ""));
+  facts.push(factOn(item, p, when.kind === "ago" ? `${labelOf(when)} ` : "", true));
   const rows = [row(when.kind === "ago" ? labelOf(when) : "물어보신 때", p, true)];
   if (now && now.date !== p.date) {
     rows.push(row("지금", now, false));
-    facts.push(nowFact(item, now), ...changeFact(item, "지금 값은", ymd(p.date), now.value, p.value, [now.date, p.date], "now"));
+    facts.push(nowFact(item, now, true), ...changeFact(item, "지금 값은", ymd(p.date), now.value, p.value, [now.date, p.date], "now"));
   }
   return done(other ? `${ymd(target)}에는 값이 없어 그 앞의 가장 가까운 날을 찾았습니다` : "물어보신 날의 값", rows, facts);
 }
