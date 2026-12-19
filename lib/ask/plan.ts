@@ -74,6 +74,7 @@ when (1–3개, 견주는 때가 여럿이면 여러 개)
 - "latest" = 지금, 오늘, 요즘. 때를 말하지 않으면 이것이다.
 - "ago:N" = 지금부터 N일 전 그날. 한 달 전은 ago:30, 1년 전이나 지난해 이맘때는 ago:365.
 - "past:N" = 지금까지 최근 N일 동안. 최근 두 달은 past:60.
+- "before:N" = 최근 N일의 바로 앞 N일 동안. 앞에서 past:30을 찾았고 그 앞의 달을 물으면 before:30이다.
 - "2026-05-07" = 하루. "2026-05" = 한 달. "2026" = 한 해. "2026-05-W3" = 5월 셋째 주. "2026-05-07..2026-06-02" = 기간.
 - 어제나 요일로 말한 날은 아래 달력에서 찾아 하루로 쓴다. 연도를 말하지 않은 달은 오늘보다 앞선 가장 가까운 해로 쓴다.
 - 들어온 적이 있는지처럼 지난 일 전체를 물으면 past:700으로 쓴다.
@@ -111,7 +112,7 @@ const one = <T extends string>(v: unknown, of: readonly T[]): T | null => (of.in
 const list = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).filter((x): x is string => typeof x === "string").slice(0, 3);
 
 /** The plan in a model's reply, or null when there is none that can be used. */
-export function readPlan(reply: string): Plan | null {
+export function readPlan(reply: string, today: string): Plan | null {
   const json = reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1);
   let raw: Record<string, unknown>;
   try {
@@ -121,7 +122,7 @@ export function readPlan(reply: string): Plan | null {
   }
   let kind = one(raw.kind, KINDS);
   if (!kind) return null;
-  const when = list(raw.when).map(parseWhen);
+  const when = list(raw.when).map((code) => parseWhen(code, today));
   if (when.includes(null)) return null;
   const items = list(raw.items).filter((c) => itemOf(c) || c === "imports");
   if (kind === "value" && items.length && items.every((c) => c === "imports")) kind = "imports";

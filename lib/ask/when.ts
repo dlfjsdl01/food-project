@@ -26,11 +26,16 @@ export function weekOfMonth(ym: string, n: number): string {
 const ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째"];
 
 /** null when the code is not in the grammar. */
-export function parseWhen(code: string): When | null {
+export function parseWhen(code: string, today: string): When | null {
   const s = code.trim();
   if (s === "latest") return { kind: "latest" };
   const rel = s.match(/^(ago|past):(\d{1,3})$/);
   if (rel) return Number(rel[2]) ? { kind: rel[1] as "ago" | "past", days: Number(rel[2]) } : { kind: "latest" };
+  const before = s.match(/^before:([1-9]\d{0,2})$/);
+  if (before) {
+    const [from, to] = [addDays(today, 1 - 2 * Number(before[1])), addDays(today, -Number(before[1]))];
+    return { kind: "range", from, to, label: `${ymd(from)}–${from.slice(0, 4) === to.slice(0, 4) ? md(to) : ymd(to)}` };
+  }
   if (isIsoDay(s)) return { kind: "day", date: s };
   const week = s.match(/^(\d{4}-\d{2})-W([1-5])$/);
   if (week && isMonth(week[1])) {

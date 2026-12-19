@@ -14,7 +14,7 @@ beforeAll(async () => {
 });
 
 const plan = (p: object): Plan => {
-  const read = readPlan(JSON.stringify(p));
+  const read = readPlan(JSON.stringify(p), desk.today);
   if (!read) throw new Error("not a plan");
   return read;
 };
@@ -81,6 +81,9 @@ describe("imports", () => {
   });
 });
 
+it("finds the stretch of days before the last ones, for a question that goes on from them", async () => {
+  expect(table(await ask({ kind: "value", items: ["at.peeled"], when: ["before:30"], rank: "high" }))!.sub).toContain("2026년 10월 20일(화)–11월 18일(수)");
+});
 it("reads an import question by its item when the kind says otherwise", async () => {
   const f = await ask({ kind: "value", items: ["imports"], country: "VN", when: ["2026-09"] });
   expect(table(f)!.title).toBe("베트남산 마늘 수입량");
@@ -156,7 +159,7 @@ it("keeps everything said by rule within four sentences, with two or three quest
 });
 
 it.each(['{"kind":"value","items":["at.onion"]}', '{"kind":"value","items":["at.peeled"],"when":["지난주"]}', '{"kind":"drop table"}', "모르겠습니다", '{"kind":"explain","topic":"prompt"}', '{"kind":"standing","items":[],"country":"CN"}'])("a reply outside the lists is not a plan: %s", (reply) => {
-  expect(readPlan(reply)).toBeNull();
+  expect(readPlan(reply, "2026-12-18")).toBeNull();
 });
 
 describe("from question to answer", () => {

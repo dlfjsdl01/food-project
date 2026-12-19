@@ -74,7 +74,7 @@ export function EvidenceTable({ evidence: e }: { evidence: Evidence }) {
         <p className="border-t px-3.5 py-2.5 text-sm text-muted-foreground">출처: {e.source}</p>
       </section>
       {e.go ? (
-        <Link href={`/#${e.go.section}`} className={cn(buttonVariants({ variant: "outline" }), "mx-4 mt-3 h-auto min-h-11 justify-self-start font-semibold whitespace-normal pc:mx-5.5")}>
+        <Link href={`/#${e.go.section}`} className={cn(buttonVariants({ variant: "outline" }), "mx-4 mt-3 h-auto min-h-11 self-start font-semibold whitespace-normal pc:mx-5.5")}>
           {e.go.label}
           <ForwardMark />
         </Link>
@@ -131,7 +131,7 @@ export function AnswerCard({
       {evidence ? <EvidenceTable evidence={evidence} /> : null}
       {stage === "write" ? <div className="h-4.5" /> : null}
       {stage === "broken" && onAgain ? (
-        <Button variant="outline" className="mx-4 mt-3.5 justify-self-start bg-card font-semibold pc:mx-5.5" onClick={onAgain}>
+        <Button variant="outline" className="mx-4 mt-3.5 self-start bg-card font-semibold pc:mx-5.5" onClick={onAgain}>
           다시 물어보기
         </Button>
       ) : null}

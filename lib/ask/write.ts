@@ -106,7 +106,7 @@ const way = (s: string): "up" | "down" | null => {
 const CAUSE = /때문|탓에|덕분|영향|원인|까닭|이유/;
 const PROFIT = /이윤|마진|수익|이익|남는 돈/;
 const COMING = /앞으로|것으로 (?:보|예상)|예상|될 것|겠(?:습|지)/;
-const ABSENT = /(?:자료|내용|값|기록|정보)\S*(?: \S+){0,2} (?:없|찾을 수|확인할 수)|죄송|알 수 없|제공된/;
+const ABSENT = /(?:자료|내용|값|기록|정보)\S*(?: \S+){0,2} (?:없|찾을 수|확인할 수)|값만 (?:나와 )?있|죄송|알 수 없|제공된/;
 const VAGUE = /[두세네몇] ?배|절반|반값|곱절/;
 const TAGS: [NonNullable<Fact["tag"]>, RegExp][] = [
   ["now", /지금|현재/],
