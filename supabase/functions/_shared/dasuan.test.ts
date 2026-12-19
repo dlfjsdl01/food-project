@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gradePricesForArticle, parseArticle, parseListPage } from "./dasuan.ts";
+import { gradePricesForArticle, parseArticle, parseListPage, settleYear } from "./dasuan.ts";
 
 // Trimmed copies of the page structure 大蒜网 serves (2026-12), with made-up prices.
 const LIST_HTML = `
@@ -59,6 +59,31 @@ describe("大蒜网 list page", () => {
       expect.objectContaining({ id: 93390, priceDate: null, region: null }),
     ]);
   });
+
+  it("takes the year from the post time when a title still has the old one", () => {
+    const card = (id: number, title: string, time: string) =>
+      `<h2><a href="https://www.cndasuan.com/news/baoxian/articles_${id}.html" title="${title}">${title}</a></h2><div class="ds-meta"><time datetime="${time}">${time}</time></div>`;
+    const items = parseListPage(
+      [card(71552, "2023年2月29日金乡大蒜最新价格", "2024-02-29 09:38"), card(71546, "2023年3月1日金乡大蒜最新价格", "2024-03-01 10:02"), card(71400, "2023年12月9日金乡大蒜最新价格", "2023-12-09 09:04")].join("\n"),
+    );
+    expect(items.map((i) => i.priceDate)).toEqual(["2024-02-29", "2024-03-01", "2023-12-09"]);
+  });
+});
+
+describe("the year of a 大蒜网 title", () => {
+  it("follows the post time when the title is a year off, also across New Year", () => {
+    expect(settleYear("2024-01-14", "2025-01-14")).toBe("2025-01-14");
+    expect(settleYear("2025-12-31", "2025-01-01")).toBe("2024-12-31");
+    expect(settleYear("2025-01-01", "2025-12-31")).toBe("2026-01-01");
+    expect(settleYear("2023-02-29", "2024-03-01")).toBe("2024-02-29");
+  });
+
+  it("keeps a title that is a day off, one no year explains, and one without a post time", () => {
+    expect(settleYear("2024-04-27", "2024-04-28")).toBe("2024-04-27");
+    expect(settleYear("2024-01-03", "2026-12-17")).toBe("2024-01-03");
+    expect(settleYear("2024-01-03", null)).toBe("2024-01-03");
+    expect(settleYear(null, "2024-01-03")).toBeNull();
+  });
 });
 
 describe("大蒜网 article", () => {
@@ -67,6 +92,12 @@ describe("大蒜网 article", () => {
     expect(article.region).toBe("jinxiang");
     expect(article.priceDate).toBe("2026-12-17");
     expect(article.publishedAt).toBe("2026-12-17T10:01:33+08:00");
+  });
+
+  it("stores last year's title under the year it was posted", () => {
+    const article = parseArticle(JINXIANG_HTML.replaceAll("2026年12月17日", "2024年1月14日").replaceAll("2026-12-17 10:01:33", "2025-01-14 10:13:00"));
+    expect(article.title).toBe("2024年1月14日金乡大蒜最新价格");
+    expect(article.priceDate).toBe("2025-01-14");
   });
 
   it("uses the section named after the region and maps grade names to the five grades", () => {

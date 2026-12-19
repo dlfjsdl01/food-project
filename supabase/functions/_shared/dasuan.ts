@@ -58,13 +58,37 @@ export function readTitle(title: string): { priceDate: string | null; region: Re
   return { priceDate, region };
 }
 
+/** How far a title's day may be from the day it was posted; the posts we hold are all within one. */
+const TITLE_SLACK_DAYS = 7;
+
+/**
+ * The price date of a title, with the year taken from the day it was posted when the title has the wrong one:
+ * the site went on writing the old year for weeks after New Year (2024年1月14日 posted on 2025-01-14).
+ * A title that no neighbouring year brings close to its post is left as it is.
+ */
+export function settleYear(priceDate: string | null, postedOn: string | null): string | null {
+  if (!priceDate || !postedOn) return priceDate;
+  const posted = Date.parse(`${postedOn}T00:00:00Z`);
+  const [, month, day] = priceDate.split("-").map(Number);
+  for (const step of [0, -1, 1]) {
+    const at = new Date(Date.UTC(Number(postedOn.slice(0, 4)) + step, month - 1, day));
+    // 29 February exists only in some of the years
+    if (at.getUTCDate() === day && Math.abs(at.getTime() - posted) <= TITLE_SLACK_DAYS * 86_400_000) return at.toISOString().slice(0, 10);
+  }
+  return priceDate;
+}
+
 export function parseListPage(html: string): ListItem[] {
   const items: ListItem[] = [];
   const re = /<h2>\s*<a href="(https?:\/\/www\.cndasuan\.com\/news\/baoxian\/articles_(\d+)\.html)"[^>]*title="([^"]*)"/g;
-  for (const m of html.matchAll(re)) {
+  const found = [...html.matchAll(re)];
+  found.forEach((m, i) => {
     const title = decodeEntities(m[3]).trim();
-    items.push({ id: Number(m[2]), url: m[1].replace(/^http:/, "https:"), title, ...readTitle(title) });
-  }
+    const card = html.slice(m.index, found[i + 1]?.index);
+    const postedOn = /<time datetime="(\d{4}-\d{2}-\d{2})/.exec(card)?.[1] ?? null;
+    const { priceDate, region } = readTitle(title);
+    items.push({ id: Number(m[2]), url: m[1].replace(/^http:/, "https:"), title, priceDate: settleYear(priceDate, postedOn), region });
+  });
   return items;
 }
 
@@ -90,7 +114,8 @@ export function parseArticle(html: string): ParsedArticle {
     .split("\n")
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter(Boolean);
-  return { title, ...readTitle(title), publishedAt, lines };
+  const { priceDate, region } = readTitle(title);
+  return { title, priceDate: settleYear(priceDate, time?.[1] ?? null), region, publishedAt, lines };
 }
 
 type PriceLine = {
