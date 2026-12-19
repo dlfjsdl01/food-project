@@ -95,8 +95,11 @@ async function askJudge(input: string): Promise<Verdict> {
     ["codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-s", "read-only", "-m", JUDGE_MODEL, "-c", "model_reasoning_effort=medium", "--output-schema", "schema.json", "-o", "verdict.json", "-"],
     { cwd: dir, stdin: new Blob([`${RUBRIC}\n\n${input}`]), stdout: "ignore", stderr: "pipe" },
   );
+  // it has been seen to hang; a rerun grades the answer again
+  const stuck = setTimeout(() => p.kill(), 150_000);
   const log = await new Response(p.stderr).text();
   const code = await p.exited;
+  clearTimeout(stuck);
   const file = Bun.file(join(dir, "verdict.json"));
   if (code !== 0 || !(await file.exists())) throw new Error(`judge gave no verdict (exit ${code}): ${log.slice(-300)}`);
   return (await file.json()) as Verdict;
