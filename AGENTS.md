@@ -48,3 +48,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - 질문에 답하는 AI(Cloudflare Workers AI)를 다룰 때 공식 색인 `https://developers.cloudflare.com/workers-ai/llms.txt`와 필요한 문서 페이지의 Markdown 판(`index.md`)을 그때그때 받아 읽는다. 저장소에 복사본을 두지 않는다.
 - 이 앱은 Vercel에서 돌고 Workers AI를 REST API로만 부른다. Workers나 바인딩을 전제로 한 안내는 그대로 쓰지 않는다.
+
+# AI 글 품질 평가
+
+- 평가 폴더는 `.claude/hillclimb/`이다. 통과한 사례는 `regression/`에, 아직 통과하지 못한 사례는 평가마다 둔 폴더에 있다. 실행 방법과 점수 기록은 `.claude/hillclimb/regression/log.md`에 있다.
+- 인사이트의 프롬프트, 검사, 모델 순서를 바꾸면 `regression/garlic-ai-insight`를 다시 돌린다.

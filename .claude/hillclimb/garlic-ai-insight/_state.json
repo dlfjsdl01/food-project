@@ -4,7 +4,7 @@
     "same_period/compared >= 0.95",
     "violations == 0"
   ],
-  "cases": "20 dates from public data, scored as one set",
+  "cases": "the 10 of 20 dates gemini-3.6-flash has not passed; the other 10 are in ../regression/garlic-ai-insight",
   "model_access": "Gemini free API key (user decision 2026-12-18)",
   "judge": "codex CLI, one call at a time",
   "model_rename": "2026-12-19: gemini-3.5-flash is deprecated and Google sends its requests to gemini-3.6-flash. Use --model gemini-3.6-flash where the plan below says gemini-3.5-flash.",
@@ -18,5 +18,21 @@
     "cost": "free tier, no spend",
     "if_3.8_mostly_fails_or_is_not_better": "call gemini-3.5-flash first",
     "note": "2026-12-19: the user asked for fewer runs to finish sooner; one day, 20 dates once per model, the 3 pilot answers counted. Directional only."
+  },
+  "result_2026_12_19": {
+    "order": "gemini-3.6-flash first: gemini-3.8-flash did not score higher",
+    "scores": "../regression/log.md",
+    "still_open": {
+      "2025-04-14": "no answer",
+      "2026-03-10": "no answer",
+      "2026-07-24": "one point failed the judge",
+      "2026-08-31": "no answer",
+      "2026-10-16": "no answer",
+      "2026-10-21": "the text broke a product check",
+      "2026-10-29": "one point failed the judge",
+      "2026-11-13": "no answer",
+      "2026-11-17": "no answer",
+      "2026-06-16": "the judge changed its mind on the same text"
+    }
   }
 }
