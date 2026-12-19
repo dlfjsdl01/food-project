@@ -28,6 +28,7 @@ function regions() {
     imports: [],
     totals: [],
     chartImports: [],
+    frozenTrades: [],
     supply: [],
         supplyNotices: [],
         insight: null,

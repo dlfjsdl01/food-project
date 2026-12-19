@@ -83,6 +83,11 @@ export const HS_CODES: { code: string; name: string }[] = [
 export const HS_PEELED = "0703201000";
 export const HS_FROZEN = "0710802000";
 
+/** Duty on frozen garlic from China: the basic, WTO and 한·중 FTA rates are all 27% (관세청 세율표 2025). */
+export const FROZEN_DUTY_CN = 0.27;
+/** 서울가락, the one wholesale market where imported frozen garlic trades by the tonne. */
+export const AT_FROZEN_MARKET = "110001";
+
 /** aT wholesale markets (katCode/wholesaleMarkets); 210005 is a fish market without garlic. */
 export const AT_MARKETS: { code: string; name: string }[] = [
   { code: "110001", name: "서울가락" },

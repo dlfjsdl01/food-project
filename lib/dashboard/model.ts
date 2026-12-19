@@ -3,6 +3,7 @@
 
 import {
   AT_CORE_ROWS,
+  FROZEN_DUTY_CN,
   GRADES,
   type GradeKey,
   HS_CODES,
@@ -51,6 +52,8 @@ export type KamisDailyRow = {
 };
 export type CustomsMonth = { ym: string; confirmed: boolean };
 export type CustomsRow = { ym: string; hs_code: string; country_code: string; country_name: string; weight_kg: number; value_usd: number };
+/** One settled lot of imported frozen garlic at 서울가락. */
+export type FrozenTradeRow = { trade_date: string; unit_name: string | null; total_qty: number; total_price: number };
 export type SupplyReport = {
   id: number;
   meeting: string;
@@ -103,6 +106,8 @@ export type DashboardInput = {
   totals: { ym: string; hs_code: string; weight_kg: number; value_usd: number }[];
   /** China's 깐마늘 and 냉동 마늘 rows over the chart range. */
   chartImports: CustomsRow[];
+  /** Imported frozen garlic settled at 서울가락 in the selected customs month. */
+  frozenTrades: FrozenTradeRow[];
   supply: SupplyReport[];
   /** Sheets the ministry has posted, read or not. */
   supplyNotices: SupplyNoticeRow[];
@@ -202,6 +207,8 @@ export type ImportRow = {
   noLastYear: boolean;
 };
 
+/** China's frozen garlic with duty added, beside what 서울가락 paid in the same month. */
+export type FrozenCost = { month: string; krwPerKg: number; wholesale: { krwPerKg: number; tons: number } | null };
 export type Kpi = { label: string; value: string | null; unit: string; sub: string; change: Change | null; asOf: string; late: boolean };
 export type Freshness = { label: string; value: string; late: boolean };
 export type ChartSeries = { title: string; unit: string; monthly: boolean; points: { date: string; value: number }[] };
@@ -230,6 +237,7 @@ export type DashboardView = {
     country: string;
     rows: ImportRow[];
     total: ImportRow | null;
+    frozenCost: FrozenCost | null;
   };
   supply: SupplyView | null;
   insight: InsightView | null;
@@ -258,7 +266,7 @@ export function buildDashboard(input: DashboardInput): DashboardView {
       at: [],
       kamis: [],
       charts: [],
-      imports: { selected: null, options: [], countries: [], country: "all", rows: [], total: null },
+      imports: { selected: null, options: [], countries: [], country: "all", rows: [], total: null, frozenCost: null },
       supply: null,
       insight: null,
     };
@@ -493,7 +501,7 @@ function usdMonthly(input: DashboardInput, ym: string): number | null {
 }
 
 function buildImports(input: DashboardInput, ym: string | null) {
-  if (!ym) return { countries: [], country: "all", rows: [], total: null };
+  if (!ym) return { countries: [], country: "all", rows: [], total: null, frozenCost: null };
   const lastYear = addMonths(ym, -12);
   const cur = input.imports.filter((r) => r.ym === ym && Number(r.weight_kg) > 0);
   const prev = input.imports.filter((r) => r.ym === lastYear);
@@ -522,7 +530,21 @@ function buildImports(input: DashboardInput, ym: string | null) {
     rows.length > 1
       ? importRow(picked, prev.filter((p) => country === "all" || p.country_code === country), usd, { country: "", countryName: "합계", hsCode: "", item: "" })
       : null;
-  return { countries, country, rows, total };
+  const frozenCost = country === "all" || country === "CN" ? buildFrozenCost(cur, input.frozenTrades, ym, usd) : null;
+  return { countries, country, rows, total, frozenCost };
+}
+
+function buildFrozenCost(cur: CustomsRow[], trades: FrozenTradeRow[], ym: string, usdKrw: number | null): FrozenCost | null {
+  const frozen = cur.find((r) => r.country_code === "CN" && r.hs_code === HS_FROZEN);
+  if (!frozen || usdKrw == null) return null;
+  const lots = trades.filter((t) => monthOf(t.trade_date) === ym && t.unit_name?.toLowerCase() === "kg" && Number(t.total_qty) > 0);
+  const kg = lots.reduce((s, t) => s + Number(t.total_qty), 0);
+  const krw = lots.reduce((s, t) => s + Number(t.total_price), 0);
+  return {
+    month: `${Number(ym.slice(5, 7))}월`,
+    krwPerKg: round((Number(frozen.value_usd) / Number(frozen.weight_kg)) * usdKrw * (1 + FROZEN_DUTY_CN)),
+    wholesale: kg > 0 ? { krwPerKg: round(krw / kg), tons: Math.round(kg / 100) / 10 } : null,
+  };
 }
 
 function buildKpis(

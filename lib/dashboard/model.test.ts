@@ -36,6 +36,7 @@ function input(over: Partial<DashboardInput> = {}): DashboardInput {
     imports: [],
     totals: [],
     chartImports: [],
+    frozenTrades: [],
     supply: [],
     supplyNotices: [],
     insight: null,
@@ -293,6 +294,35 @@ describe("customs imports", () => {
     expect(view.imports.rows.map((r) => r.countryName)).toEqual(["베트남"]);
     expect(view.imports.total).toBeNull();
     expect(view.imports.countries.map((c) => c.code)).toEqual(["CN", "VN"]);
+    expect(view.imports.frozenCost).toBeNull(); // the 27% is China's rate
+  });
+
+  describe("중국산 냉동 마늘 with duty", () => {
+    const trade = (trade_date: string, total_qty: number, total_price: number, unit_name = "kg") => ({ trade_date, unit_name, total_qty, total_price });
+    const frozen = (over: Partial<DashboardInput> = {}) =>
+      buildDashboard(
+        input({
+          customsMonths: [{ ym: "2026-11", confirmed: true }],
+          imports: [row("2026-11", "CN", "중국", "0710802000", 4_000_000, 3_520_000), row("2026-11", "VN", "베트남", "0710802000", 1_000_000, 9_000_000)],
+          ...over,
+        }),
+      ).imports.frozenCost;
+
+    it("adds 27% to China's price and averages that month's 가락 trades by weight", () => {
+      const trades = [trade("2026-11-23", 1000, 3_000_000), trade("2026-11-30", 3000, 7_800_000), trade("2026-12-07", 3000, 30_000_000)];
+      // 0.88달러 × 1,400원 × 1.27
+      expect(frozen({ frozenTrades: trades })).toEqual({ month: "11월", krwPerKg: 1565, wholesale: { krwPerKg: 2700, tons: 4 } });
+    });
+
+    it("leaves the wholesale price out when nothing usable was traded", () => {
+      expect(frozen()).toMatchObject({ wholesale: null });
+      expect(frozen({ frozenTrades: [trade("2026-11-30", 10, 30_000, "상자"), trade("2026-11-30", 0, 0)] })).toMatchObject({ wholesale: null });
+    });
+
+    it("shows nothing without the month's exchange rate or China's imports", () => {
+      expect(frozen({ fxMonthly: [] })).toBeNull();
+      expect(frozen({ imports: [row("2026-11", "VN", "베트남", "0710802000", 1_000_000, 9_000_000)] })).toBeNull();
+    });
   });
 });
 

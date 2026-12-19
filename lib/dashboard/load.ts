@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { HS_FROZEN, HS_PEELED, RECORD_START } from "@/supabase/functions/_shared/catalog.ts";
+import { AT_FROZEN_MARKET, HS_FROZEN, HS_PEELED, RECORD_START } from "@/supabase/functions/_shared/catalog.ts";
 import { latestDataDate } from "@/supabase/functions/_shared/insight_source.ts";
 import { addDays, addMonths, kstParts, monthOf } from "@/supabase/functions/_shared/kst.ts";
 
@@ -13,6 +13,7 @@ import {
   type CustomsMonth,
   type CustomsRow,
   type DashboardInput,
+  type FrozenTradeRow,
   type FxMonthRow,
   type FxRow,
   type GradePriceRow,
@@ -80,6 +81,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
     imports: [],
     totals: [],
     chartImports: [],
+    frozenTrades: [],
     supply: [],
     supplyNotices: [],
     insight: null,
@@ -162,7 +164,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
   // Customs rows of the shown and selected months and the same months a year before.
   const months = importMonths(date, customsMonths, params.ym);
   const wanted = [...new Set([months.shown, months.selected].filter((m): m is string => !!m).flatMap((m) => [m, addMonths(m, -12)]))];
-  const [imports, totals] = wanted.length
+  const [imports, totals, frozenTrades] = wanted.length
     ? await Promise.all([
         all<CustomsRow>(() =>
           db.from("customs_imports").select("ym,hs_code,country_code,country_name,weight_kg,value_usd").in("ym", wanted).order("ym").order("country_code").order("hs_code"),
@@ -170,8 +172,23 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
         all<{ ym: string; hs_code: string; weight_kg: number; value_usd: number }>(() =>
           db.from("customs_totals").select("ym,hs_code,weight_kg,value_usd").in("ym", wanted).order("ym").order("hs_code"),
         ),
+        optional(
+          all<FrozenTradeRow>(() =>
+            db
+              .from("at_trades")
+              .select("trade_date,unit_name,total_qty,total_price")
+              .eq("market_code", AT_FROZEN_MARKET)
+              .eq("item_group", "냉동 마늘")
+              .eq("origin_group", "수입")
+              .gte("trade_date", `${months.selected}-01`)
+              .lt("trade_date", `${addMonths(months.selected!, 1)}-01`)
+              .lte("trade_date", date)
+              .order("trade_date")
+              .order("row_no"),
+          ),
+        ),
       ])
-    : [[], []];
+    : [[], [], []];
 
   return {
     ...base,
@@ -187,6 +204,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
     imports,
     totals,
     chartImports,
+    frozenTrades,
     supply,
     supplyNotices,
     insight: insights[0] ?? null,
