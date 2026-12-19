@@ -1,0 +1,329 @@
+{
+ "version": 2,
+ "suites": {
+  "garlic-ai-insight": {
+   "reps": 1,
+   "last_run_model": "gemini-3.6-flash",
+   "lower_tier_model": null,
+   "checks": {
+    "shown": {
+     "grader": "code"
+    },
+    "same_period": {
+     "grader": "judge",
+     "judge_call": "text"
+    },
+    "explained": {
+     "grader": "judge",
+     "judge_call": "text"
+    },
+    "violations": {
+     "grader": "judge",
+     "judge_call": "text"
+    }
+   },
+   "cells": {
+    "2025-03-24": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2025-04-01": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2025-04-11": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2025-09-15": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-08-14": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-08-18": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-09-04": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-09-18": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-09-23": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    },
+    "2026-11-24": {
+     "shown": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "explained": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "violations": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     },
+     "same_period": {
+      "tier": "upper",
+      "baseline": null,
+      "trials": 1,
+      "passes": 1,
+      "recent": "p"
+     }
+    }
+   }
+  }
+ }
+}
