@@ -1,21 +1,23 @@
 import Link from "next/link";
 
+import { ExplainedHead } from "@/components/ask/explained-head";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import type { Explanation } from "@/lib/ask/explain";
 import type { SupplyView } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
-import { ChangeText, SectionHead } from "./marks";
+import { ChangeText } from "./marks";
 import { Section } from "./section-nav";
 
-export function SupplySection({ supply }: { supply: SupplyView | null }) {
+export function SupplySection({ supply, explanation }: { supply: SupplyView | null; explanation: Explanation[] }) {
   return (
     <Section id="supply">
-      <SectionHead title="중국 마늘 수급" description={supply ? `중국 농업농촌부 ${supply.meeting} 발표${supply.forecast ? ` · ${supply.forecast}` : ""}` : "중국 농업농촌부 마늘 수급표"}>
+      <ExplainedHead section="supply" explanation={explanation} title="중국 마늘 수급" description={supply ? `중국 농업농촌부 ${supply.meeting} 발표${supply.forecast ? ` · ${supply.forecast}` : ""}` : "중국 농업농촌부 마늘 수급표"}>
         <Link href="/supply" className={cn(buttonVariants({ variant: "outline" }), "bg-card font-semibold")}>
           발표 목록·고치기
         </Link>
-      </SectionHead>
+      </ExplainedHead>
       <Card className="gap-0 py-0 text-base">
         {supply ? (
           <dl className="pc:grid pc:grid-cols-5">

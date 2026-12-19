@@ -1,4 +1,4 @@
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,11 @@ export function StatusMark({ waiting }: { waiting: boolean }) {
 
 export function Chevron({ className }: { className?: string }) {
   return <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2.5} aria-hidden className={cn("size-4 transition-transform group-aria-expanded/button:rotate-180 motion-reduce:transition-none", className)} />;
+}
+
+/** Says that pressing goes somewhere else. */
+export function ForwardMark({ className }: { className?: string }) {
+  return <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2.5} aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
 
 /** A full-width row at the foot of a card that opens and closes what is folded away. */

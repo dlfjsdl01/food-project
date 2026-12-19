@@ -21,6 +21,11 @@ export function ymd(date: string): string {
   return `${date.slice(0, 4)}년 ${md(date)}`;
 }
 
+/** "26년 12월 17일(목)", for a narrow table. */
+export function ymdShort(date: string): string {
+  return ymd(date).slice(2);
+}
+
 /** "2026년 11월" */
 export function ymLabel(ym: string): string {
   return `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}월`;
@@ -31,6 +36,9 @@ export function topicParticle(word: string): string {
   const c = word.charCodeAt(word.length - 1);
   return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? "은" : "는";
 }
+
+/** 이 after a final consonant, 가 after a vowel. */
+export const subjectParticle = (word: string) => (topicParticle(word) === "은" ? "이" : "가");
 
 /** "31.5톤", or "213kg" under a tonne. */
 export function weight(kg: number): string {

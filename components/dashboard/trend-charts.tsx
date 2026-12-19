@@ -2,17 +2,19 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { ExplainedHead } from "@/components/ask/explained-head";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHeader } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { Explanation } from "@/lib/ask/explain";
 import { type Plot, type PlotPoint, axisTicks, dateLabels, plotOf, pointName, runs } from "@/lib/dashboard/chart";
 import { fmt } from "@/lib/dashboard/format";
 import { type ChartSeries, moved } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
 import { Cell, Head, Row } from "./data-table";
-import { ChangeText, Chevron, SectionHead } from "./marks";
+import { ChangeText, Chevron } from "./marks";
 import { Section } from "./section-nav";
 
 const PERIODS = [
@@ -198,12 +200,12 @@ function Chart({ series, days, className }: { series: ChartSeries; days: number;
   );
 }
 
-export function TrendCharts({ charts }: { charts: ChartSeries[] }) {
+export function TrendCharts({ charts, explanation }: { charts: ChartSeries[]; explanation: Explanation[] }) {
   const [period, setPeriod] = useState<string>("365");
   const [shown, setShown] = useState(charts[0]?.short);
   return (
     <Section id="trend">
-      <SectionHead title="가격 추이" description="그래프를 손가락이나 마우스로 짚으면 그때의 값이 나옵니다.">
+      <ExplainedHead section="trend" explanation={explanation} title="가격 추이" description="그래프를 손가락이나 마우스로 짚으면 그때의 값이 나옵니다.">
         <Tabs value={period} onValueChange={(v) => setPeriod(String(v))}>
           <TabsList aria-label="기간">
             {PERIODS.map((p) => (
@@ -213,7 +215,7 @@ export function TrendCharts({ charts }: { charts: ChartSeries[] }) {
             ))}
           </TabsList>
         </Tabs>
-      </SectionHead>
+      </ExplainedHead>
       {/* a phone shows one chart at a time */}
       <Tabs value={shown} onValueChange={(v) => setShown(String(v))} className="mb-3 sm:hidden">
         <TabsList aria-label="그래프 고르기" className="w-full">

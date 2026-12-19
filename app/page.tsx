@@ -3,6 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ReturnToPlace } from "@/components/ask/ask-link";
+import { CuriousCard } from "@/components/ask/question-list";
 import { ChinaTable } from "@/components/dashboard/china-table";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DomesticPrices } from "@/components/dashboard/domestic-prices";
@@ -16,6 +18,9 @@ import type { DashboardQuery } from "@/components/dashboard/use-dashboard-url";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { explanations } from "@/lib/ask/explain";
+import { curious, fixedQuestions, jinxiangQuotes } from "@/lib/ask/fixed";
+import { NO_EXTRA, loadAskExtra } from "@/lib/ask/load";
 import { ymd } from "@/lib/dashboard/format";
 import { loadDashboard } from "@/lib/dashboard/load";
 import { CMP, DEFAULT_CMP, buildDashboard, pickCmp } from "@/lib/dashboard/model";
@@ -65,8 +70,25 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
     );
   }
 
+  const explain = explanations(jinxiangQuotes(input).at(-1) ?? null);
+  // answers are always about the latest day, so a past day offers no questions
+  const questions =
+    view.date === view.latest
+      ? curious(
+          fixedQuestions(
+            input,
+            view,
+            await loadAskExtra(supabase, input).catch((e) => {
+              console.error("morning questions:", e);
+              return NO_EXTRA;
+            }),
+          ),
+        ).map(({ key, q }) => ({ key, q }))
+      : [];
+
   return (
     <>
+      <ReturnToPlace />
       <div className={WRAP}>{header}</div>
       <SectionNav place="top" />
       <main className={`${WRAP} pb-7 text-base`}>
@@ -74,6 +96,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
           <div className="grid gap-3 pc:order-2">
             <LateAlert alerts={view.alerts} />
             <InsightCard insight={view.insight} />
+            {questions.length ? <CuriousCard questions={questions} className="max-pc:hidden" /> : null}
             <FreshnessSummary items={view.freshness} className="max-pc:hidden" />
           </div>
           <div className="max-pc:mt-3.5">
@@ -81,13 +104,14 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
             <KpiGroupCard group={view.daily} className="pc:grid-cols-2" />
             <KpiGroupCard group={view.monthly} className="pc:grid-cols-3" />
             <FreshnessSummary items={view.freshness} className="mt-3 pc:hidden" />
+            {questions.length ? <CuriousCard questions={questions} className="mt-3 pc:hidden" /> : null}
           </div>
         </section>
-        <ChinaTable regions={view.china} why={view.chinaWhy} than={than} />
-        <DomesticPrices at={view.at} kamis={view.kamis} than={than} withIt={withIt} />
-        <TrendCharts charts={view.charts} />
-        <ImportsTable imports={view.imports} query={query} />
-        <SupplySection supply={view.supply} />
+        <ChinaTable regions={view.china} why={view.chinaWhy} than={than} explanation={explain.china} />
+        <DomesticPrices at={view.at} kamis={view.kamis} than={than} withIt={withIt} explanation={explain.domestic} />
+        <TrendCharts charts={view.charts} explanation={explain.trend} />
+        <ImportsTable imports={view.imports} query={query} explanation={explain.imports} />
+        <SupplySection supply={view.supply} explanation={explain.supply} />
       </main>
       <SectionNav place="bottom" />
     </>

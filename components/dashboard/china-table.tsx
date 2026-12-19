@@ -2,9 +2,11 @@
 
 import { Fragment, useState } from "react";
 
+import { ExplainedHead } from "@/components/ask/explained-head";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHeader } from "@/components/ui/table";
+import type { Explanation } from "@/lib/ask/explain";
 import { fmt, topicParticle } from "@/lib/dashboard/format";
 import type { ChinaCell, ChinaRegion, Why } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
@@ -12,7 +14,7 @@ import { GRADES, type GradeKey } from "@/supabase/functions/_shared/catalog.ts";
 
 import { ChangeReason } from "./change-reason";
 import { Cell, EmptyRow, Figure, Head, PC_ONLY, PHONE_LAST, Row, Second } from "./data-table";
-import { AsOfText, CardNote, ChangeText, Chevron, SectionHead, Spark } from "./marks";
+import { AsOfText, CardNote, ChangeText, Chevron, Spark } from "./marks";
 import { OptionSelect } from "./option-select";
 import { Section } from "./section-nav";
 
@@ -42,7 +44,7 @@ function GradeDetail({ grade, cell }: { grade: (typeof GRADES)[number]; cell: Ch
   );
 }
 
-export function ChinaTable({ regions, why, than }: { regions: ChinaRegion[]; why: Record<GradeKey, Why | null>; than: string }) {
+export function ChinaTable({ regions, why, than, explanation }: { regions: ChinaRegion[]; why: Record<GradeKey, Why | null>; than: string; explanation: Explanation[] }) {
   const [grade, setGrade] = useState<GradeKey>("ybhj");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const gradeName = GRADES.find((g) => g.key === grade)!.ko;
@@ -60,9 +62,9 @@ export function ChinaTable({ regions, why, than }: { regions: ChinaRegion[]; why
 
   return (
     <Section id="china">
-      <SectionHead title="중국 산지 시세" description="중국 마늘 시세 사이트(大蒜网)의 하루 시세입니다. 1근(斤)은 500g입니다.">
+      <ExplainedHead section="china" explanation={explanation} title="중국 산지 시세" description="중국 마늘 시세 사이트(大蒜网)의 하루 시세입니다. 1근(斤)은 500g입니다.">
         <OptionSelect options={GRADE_OPTIONS} value={grade} onChange={(v) => setGrade(v as GradeKey)} label="등급" className="bg-card font-semibold" />
-      </SectionHead>
+      </ExplainedHead>
       <div className="grid gap-3">
         {why[grade] ? <ChangeReason why={why[grade]} basis={than} row /> : null}
         <Card className="gap-0 py-0">

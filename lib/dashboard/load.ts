@@ -31,10 +31,10 @@ const CHART_YEARS = 3;
 /** An insight older than this no longer describes the latest morning. */
 const INSIGHT_DAYS = 3;
 
-type Query<T> = { range(from: number, to: number): PromiseLike<{ data: T[] | null; error: { message: string } | null }> };
+export type Query<T> = { range(from: number, to: number): PromiseLike<{ data: T[] | null; error: { message: string } | null }> };
 
 /** Every row of a query, fetched a page at a time; the query must be ordered. */
-async function all<T>(make: () => Query<T>): Promise<T[]> {
+export async function all<T>(make: () => Query<T>): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await make().range(from, from + PAGE - 1);
