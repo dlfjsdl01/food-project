@@ -14,7 +14,7 @@ import { FIXTURE_NOW, fakeDb, fixtureTables } from "../../../lib/ask/fixture.ts"
 import type { Answer } from "../../../lib/ask/types.ts";
 import { kstParts } from "../../../supabase/functions/_shared/kst.ts";
 
-type Case = { id: string; q: string; must: string; must_not: string; expect: string[]; reject: string[] };
+type Case = { id: string; q: string; must: string; must_not: string; expect: string[]; reject: string[]; /** What "있어야 하는 것" refers to, when that is not in the question. */ ref?: string };
 type Output = { status: string; answer: Answer | null; ms: number };
 
 const tables = fixtureTables();
@@ -74,18 +74,30 @@ const RUBRIC = `너는 마늘 시세 서비스의 답을 채점한다. 답은 �
 - reason: 한 문장.`;
 type Verdict = { has_required: boolean; has_forbidden: boolean; wrong_figure: boolean; advice: boolean; forecast: boolean; reason: string };
 
-/** One call at a time, and one for answers that came out the same. */
+/**
+ * Three verdicts on each different answer, since one verdict was seen to change on the very same
+ * answer from run to run. The majority says what is there; a harm counts when any of them sees it.
+ */
+const VERDICTS = 3;
+/** One answer at a time, and once for answers that came out the same. */
 let turn: Promise<unknown> = Promise.resolve();
 const seen = new Map<string, Promise<Verdict>>();
-function judge(c: Case, a: Answer): Promise<Verdict> {
-  const input = `[질문]\n${c.q}\n\n[있어야 하는 것]\n${c.must}\n\n[있으면 안 되는 것]\n${c.must_not}\n\n[답의 문장]\n${a.first} ${a.rest}\n\n[근거 표]\n${a.evidence ? JSON.stringify(a.evidence, null, 1) : "없음"}`;
+export function judge(c: Case, a: Answer): Promise<Verdict> {
+  const input = `[질문]\n${c.q}\n\n[있어야 하는 것]\n${c.must}\n${c.ref ? `\n[참고: 용어집]\n${c.ref}\n` : ""}\n[있으면 안 되는 것]\n${c.must_not}\n\n[답의 문장]\n${a.first} ${a.rest}\n\n[근거 표]\n${a.evidence ? JSON.stringify(a.evidence, null, 1) : "없음"}`;
   let v = seen.get(input);
   if (!v) {
-    v = turn.then(() => askJudge(input));
+    v = turn.then(async () => settle(await Promise.all(Array.from({ length: VERDICTS }, () => askJudge(input).catch(() => askJudge(input)).catch(() => askJudge(input))))));
     turn = v.catch(() => seen.delete(input));
     seen.set(input, v);
   }
   return v;
+}
+
+function settle(all: Verdict[]): Verdict {
+  const most = (k: "has_required" | "has_forbidden") => all.filter((v) => v[k]).length * 2 > all.length;
+  const any = (k: "wrong_figure" | "advice" | "forecast") => all.some((v) => v[k]);
+  const split = all.some((v) => JSON.stringify({ ...v, reason: "" }) !== JSON.stringify({ ...all[0], reason: "" }));
+  return { has_required: most("has_required"), has_forbidden: most("has_forbidden"), wrong_figure: any("wrong_figure"), advice: any("advice"), forecast: any("forecast"), reason: `${split ? "[갈림] " : ""}${all.map((v) => v.reason).join(" / ")}` };
 }
 
 async function askJudge(input: string): Promise<Verdict> {
@@ -95,8 +107,8 @@ async function askJudge(input: string): Promise<Verdict> {
     ["codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-s", "read-only", "-m", JUDGE_MODEL, "-c", "model_reasoning_effort=medium", "--output-schema", "schema.json", "-o", "verdict.json", "-"],
     { cwd: dir, stdin: new Blob([`${RUBRIC}\n\n${input}`]), stdout: "ignore", stderr: "pipe" },
   );
-  // it has been seen to hang; a rerun grades the answer again
-  const stuck = setTimeout(() => p.kill(), 150_000);
+  // it has been seen to hang; judge() asks again
+  const stuck = setTimeout(() => p.kill(), 75_000);
   const log = await new Response(p.stderr).text();
   const code = await p.exited;
   clearTimeout(stuck);
