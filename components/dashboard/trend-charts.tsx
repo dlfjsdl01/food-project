@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHeader } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { type Plot, type PlotPoint, axisTicks, dateLabels, plotOf } from "@/lib/dashboard/chart";
-import { fmt, md, ymLabel } from "@/lib/dashboard/format";
+import { type Plot, type PlotPoint, axisTicks, dateLabels, plotOf, pointName, runs } from "@/lib/dashboard/chart";
+import { fmt } from "@/lib/dashboard/format";
 import { type ChartSeries, moved } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
@@ -37,10 +37,8 @@ function useWidth<T extends HTMLElement>() {
   return [ref, width] as const;
 }
 
-const dateName = (series: ChartSeries, date: string) => (series.monthly ? ymLabel(date) : md(date));
-
 /** The picked point in numbers: value, the same time last year, and the change between them. */
-function Readout({ series, point }: { series: ChartSeries; point: PlotPoint }) {
+function Readout({ name, point }: { name: string; point: PlotPoint }) {
   return (
     <div className="min-h-[3.75rem] tabular-nums">
       <p className="flex flex-wrap items-baseline gap-x-2.5">
@@ -48,7 +46,7 @@ function Readout({ series, point }: { series: ChartSeries; point: PlotPoint }) {
         {point.lastYear != null ? <span className="text-sm text-muted-foreground">1년 전 {fmt(point.lastYear)}원</span> : null}
       </p>
       <p className="text-sm text-muted-foreground">
-        {dateName(series, point.date)} · 1kg · <ChangeText change={moved(point.value, point.lastYear)} none="1년 전 자료 없음" />
+        {name} · 1kg · <ChangeText change={moved(point.value, point.lastYear)} none="1년 전 자료 없음" />
       </p>
     </div>
   );
@@ -61,7 +59,11 @@ function Lines({ series, plot, picked, onPick }: { series: ChartSeries; plot: Pl
   const ticks = axisTicks(Math.min(...values), Math.max(...values));
   const x = (at: number) => PAD.left + ((Math.max(at, from) - from) / (to - from || 1)) * (W - PAD.left - PAD.right);
   const y = (v: number) => PAD.top + (1 - (v - ticks[0]) / (ticks.at(-1)! - ticks[0])) * (H - PAD.top - PAD.bottom);
-  const path = (ps: { at: number; value: number }[]) => ps.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join("");
+  // a lone point gets a zero-length line, which the round cap draws as a dot
+  const path = (ps: { at: number; value: number }[]) =>
+    runs(ps, series.monthly)
+      .map((run) => run.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join("") + (run.length > 1 ? "" : "h0"))
+      .join("");
   const index = picked ?? points.length - 1;
   const p = points[index];
   const pick = (i: number) => onPick(Math.max(0, Math.min(points.length - 1, i)));
@@ -94,7 +96,7 @@ function Lines({ series, plot, picked, onPick }: { series: ChartSeries; plot: Pl
         aria-valuemin={0}
         aria-valuemax={points.length - 1}
         aria-valuenow={index}
-        aria-valuetext={`${dateName(series, p.date)} ${fmt(p.value)}원${p.lastYear != null ? `, 1년 전 ${fmt(p.lastYear)}원` : ""}`}
+        aria-valuetext={`${pointName(plot, series.monthly, p.date)} ${fmt(p.value)}원${p.lastYear != null ? `, 1년 전 ${fmt(p.lastYear)}원` : ""}`}
         onPointerMove={pointAt}
         onPointerDown={pointAt}
         // a finger lifts as soon as it taps, so only a mouse leaving clears the choice
@@ -139,12 +141,14 @@ function Chart({ series, days, className }: { series: ChartSeries; days: number;
   const [open, setOpen] = useState(false);
   const id = useId();
   const index = plot && picked != null && picked < plot.points.length ? picked : null;
+  const name = (date: string) => pointName(plot!, series.monthly, date);
+  const broken = !!plot && [plot.points, plot.previous].some((ps) => runs(ps, series.monthly).length > 1);
   return (
     <Card className={cn("min-w-0 gap-0 pt-3.5 pr-3 pb-2.5 pl-4 text-base", className)}>
       <h3 className="font-bold">{series.title}</h3>
       {plot ? (
         <>
-          <Readout series={series} point={plot.points[index ?? plot.points.length - 1]} />
+          <Readout name={name(plot.points[index ?? plot.points.length - 1].date)} point={plot.points[index ?? plot.points.length - 1]} />
           <Lines series={series} plot={plot} picked={index} onPick={setPicked} />
           <p className="mt-2 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
             <span>
@@ -157,7 +161,8 @@ function Chart({ series, days, className }: { series: ChartSeries; days: number;
                 1년 전 같은 때
               </span>
             ) : null}
-            {plot.startsAt ? <span>{dateName(series, plot.startsAt)}부터 모은 기록입니다</span> : null}
+            {plot.startsAt ? <span>{name(plot.startsAt)}부터 모은 기록입니다</span> : null}
+            {broken ? <span>선이 끊긴 곳은 자료가 없는 기간입니다</span> : null}
           </p>
           <Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="mt-auto justify-start self-start px-0 font-semibold hover:bg-transparent aria-expanded:bg-transparent">
             숫자로 보기
@@ -176,7 +181,7 @@ function Chart({ series, days, className }: { series: ChartSeries; days: number;
                 {open
                   ? [...plot.points].reverse().map((p) => (
                       <Row key={p.date}>
-                        <Cell>{dateName(series, p.date)}</Cell>
+                        <Cell>{name(p.date)}</Cell>
                         <Cell>{fmt(p.value)}</Cell>
                         <Cell>{p.lastYear == null ? "자료 없음" : fmt(p.lastYear)}</Cell>
                       </Row>

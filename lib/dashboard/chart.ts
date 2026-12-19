@@ -2,6 +2,7 @@
 
 import { addDays, addMonths, monthOf } from "@/supabase/functions/_shared/kst.ts";
 
+import { md, ymLabel, ymd } from "./format";
 import type { ChartSeries } from "./model";
 
 export const DAY = 86_400_000;
@@ -17,6 +18,8 @@ export type Plot = {
   previous: { at: number; value: number }[];
   /** Set when the record starts well inside the chosen period. */
   startsAt: string | null;
+  /** Set when the points are from more than one year, so a day needs its year. */
+  years: boolean;
 };
 
 /** A start this much later than the period's is a short record, not just the gap before the first point. */
@@ -44,7 +47,26 @@ export function plotOf(series: ChartSeries, days: number): Plot | null {
   if (points.length < 2) return null;
   const from = Math.max(wanted, points[0].at);
   const previous = days <= 365 ? shifted.filter((p) => p.at >= from - 2 * DAY && p.at <= to + 2 * DAY).map((p) => ({ ...p, at: Math.min(Math.max(p.at, from), to) })) : [];
-  return { from, to, points, previous: previous.length > 1 ? previous : [], startsAt: from - wanted > SHORT_RECORD_DAYS * DAY ? points[0].date : null };
+  return { from, to, points, previous: previous.length > 1 ? previous : [], startsAt: from - wanted > SHORT_RECORD_DAYS * DAY ? points[0].date : null, years: points[0].date.slice(0, 4) !== points.at(-1)!.date.slice(0, 4) };
+}
+
+/** Longer than any market holiday, or a whole month left out of a monthly record. */
+const GAP_DAYS = { daily: 20, monthly: 45 };
+
+/** The points split where the record stops for a while, so no line is drawn over days without values. */
+export function runs<T extends { at: number }>(points: T[], monthly: boolean): T[][] {
+  const reach = (monthly ? GAP_DAYS.monthly : GAP_DAYS.daily) * DAY;
+  const out: T[][] = [];
+  points.forEach((p, i) => {
+    if (i && p.at - points[i - 1].at <= reach) out.at(-1)!.push(p);
+    else out.push([p]);
+  });
+  return out;
+}
+
+/** A point's month or day, with the year when the chart covers more than one. */
+export function pointName(plot: Plot, monthly: boolean, date: string): string {
+  return monthly ? ymLabel(date) : plot.years ? ymd(date) : md(date);
 }
 
 /** Round axis values around a range: steps of 1, 2, 2.5 or 5 times a power of ten. */
@@ -59,7 +81,7 @@ export function axisTicks(min: number, max: number): number[] {
   }
 }
 
-/** Three or four labels along the bottom: days for up to two months, else the first of months, ending on the latest. */
+/** Up to four labels along the bottom: days for up to two months, then the first of months, and the starts of years over longer periods. */
 export function dateLabels(plot: Plot, monthly: boolean, narrow: boolean): { at: number; text: string }[] {
   const span = (plot.to - plot.from) / DAY;
   if (!monthly && span <= 62) {
@@ -73,7 +95,16 @@ export function dateLabels(plot: Plot, monthly: boolean, narrow: boolean): { at:
   const months: string[] = [];
   for (let m = monthOf(day(plot.from)); m <= monthOf(day(plot.to)); m = addMonths(m, 1)) if (time(`${m}-01`) >= plot.from) months.push(m);
   const withYear = span > 400;
-  const step = Math.max(1, Math.ceil(months.length / (withYear ? 3 : 4)));
+  if (withYear) {
+    const years: { at: number; text: string }[] = [];
+    for (let y = Number(day(plot.from).slice(0, 4)); time(`${y}-01-01`) <= plot.to; y++) {
+      const start = time(`${y}-01-01`);
+      // a record that begins in January still stands for that whole year
+      if (start >= plot.from - 31 * DAY) years.push({ at: Math.max(start, plot.from), text: `${narrow ? String(y).slice(2) : y}년` });
+    }
+    if (years.length > 1) return years;
+  }
+  const step = Math.max(1, withYear ? months.length - 1 : Math.ceil(months.length / 4));
   return months
     .filter((_, i) => (months.length - 1 - i) % step === 0)
     .map((m) => ({ at: time(`${m}-01`), text: `${withYear ? `${m.slice(2, 4)}년 ` : ""}${Number(m.slice(5, 7))}월` }));
