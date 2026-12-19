@@ -19,8 +19,15 @@ Source: `app/globals.css`. Update this section when that source changes.
 | `border` | `oklch(0.922 0.005 325.62)` | `oklch(1 0 0 / 10%)` |
 | `price-up` | `oklch(0.577 0.245 27.325)` | `oklch(0.704 0.191 22.216)` |
 | `price-down` | `oklch(0.546 0.245 262.881)` | `oklch(0.707 0.165 254.624)` |
+| `warning` | `oklch(0.49 0.11 60)` | `oklch(0.82 0.12 80)` |
+| `warning-surface` | `oklch(0.975 0.03 85)` | `oklch(0.27 0.04 70)` |
+| `warning-border` | `oklch(0.86 0.08 80)` | `oklch(0.42 0.07 70)` |
+| `line-now` | `primary` | `oklch(0.696 0.17 162.48)` |
+| `line-prev` | `oklch(0.62 0.01 322)` | `oklch(0.6 0.01 322)` |
 
-Text roles: body and table `text-base` (16px), secondary notes `text-sm` (14px), section title `text-lg`, page title `text-xl`, key figures `text-2xl`; font Pretendard.
+Text roles: body and table `text-base` (17px), secondary notes and chart labels `text-sm` (15px), figures in tables and the insight headline `text-lg` (19px), page and section titles `text-xl` (22px), key figures `text-2xl` (25px) and `text-3xl` (30px) on PC; font Pretendard.
+Green text and marks use `line-now`, which stays readable on dark; `primary` is for filled buttons.
+Breakpoint `pc` (960px): side column, and the jump bar moves from the bottom to the top.
 Radius and spacing: `--radius` 0.625rem; control height `h-11` (44px).
 
 ## Components
