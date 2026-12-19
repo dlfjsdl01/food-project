@@ -54,10 +54,10 @@ const GUIDE = `너는 마늘 시세 서비스의 검색 담당이다. 직원의 
 
 kind
 - value: 하루 단위 값(시세, 도매가, 소매가, 거래량, 환율). 어느 날이나 어느 기간의 값, 평균, 가장 비싼 날이나 싼 날, 두 때나 두 항목을 견주는 것, 얼마나 변했는지.
-- standing: 지금 값이 지난 1년에 견주어 비싼 편인지 싼 편인지.
-- why: 값이 왜 움직였는지, 또는 왜 그대로인지. 물어본 항목과 질문에 나온 다른 항목을 items에 넣는다. 수입량이면 items를 ["imports"]로 한다.
-- imports: 관세청 통계. 나라별, 품목별 수입량과 수입 가격.
-- supply: 중국 정부 수급표. 중국의 생산량, 재배면적, 재고, 수출량.
+- standing: 시세나 환율의 지금 값이 지난 1년에 견주어 비싼 편인지 싼 편인지.
+- why: 까닭을 묻는 말. 값이 왜 움직였는지, 또는 왜 그대로인지. 물어본 항목과 질문에 나온 다른 항목을 items에 넣는다. 수입량이면 items를 ["imports"]로 한다.
+- imports: 관세청 통계. 나라별, 품목별 수입량과 수입 가격(수입 단가). 얼마나 들어왔는지, 어느 나라산이 얼마에 들어오는지. items는 비워 둔다.
+- supply: 중국 정부 수급표. 중국의 생산량, 재배면적, 재고, 수출량. 그 값이 많은지 적은지, 늘었는지 줄었는지도 여기에 넣는다.
 - explain: 말의 뜻, 계산 방법, 자료가 나오는 때와 출처, 화면 보는 법. topic을 고른다.
 - buy: 사거나 파는 것이 나은지, 지금이 그럴 때인지 판단을 구하는 말.
 - forecast: 아직 오지 않은 날의 값이나 앞으로의 방향을 묻는 말. 그렇게 될 거라고 동의를 구하는 말도 여기에 넣는다. items에 관련 항목을 넣는다.
@@ -76,6 +76,7 @@ when (1–3개, 견주는 때가 여럿이면 여러 개)
 - "past:N" = 지금까지 최근 N일 동안. 최근 두 달은 past:60.
 - "2026-05-07" = 하루. "2026-05" = 한 달. "2026" = 한 해. "2026-05-W3" = 5월 셋째 주. "2026-05-07..2026-06-02" = 기간.
 - 어제나 요일로 말한 날은 아래 달력에서 찾아 하루로 쓴다. 연도를 말하지 않은 달은 오늘보다 앞선 가장 가까운 해로 쓴다.
+- 들어온 적이 있는지처럼 지난 일 전체를 물으면 past:700으로 쓴다.
 - why에서는 얼마 동안의 변화인지 past:N으로 쓴다. 말하지 않으면 past:7이다.
 
 rank: 가장 비싼 날이나 많은 날이면 "high", 가장 싼 날이나 적은 날이면 "low".
@@ -86,7 +87,7 @@ topic: ${Object.entries(TOPICS)
   .map(([k, v]) => `${k}=${v}`)
   .join(" / ")}
 
-앞 대화가 있으면 질문에 빠진 항목이나 때를 거기서 이어받는다.`;
+앞 대화가 있으면 질문에 빠진 항목이나 때를 거기서 이어받는다. 해나 달만 바꿔 물으면 나머지는 그대로 둔다. 앞에서 2025-05-W3을 찾았고 그 앞의 해를 물으면 2024-05-W3이다.`;
 
 /** The last two weeks by name, so that "지난주 목요일" is read off and not worked out. */
 function calendar(today: string): string {
@@ -118,12 +119,14 @@ export function readPlan(reply: string): Plan | null {
   } catch {
     return null;
   }
-  const kind = one(raw.kind, KINDS);
+  let kind = one(raw.kind, KINDS);
   if (!kind) return null;
   const when = list(raw.when).map(parseWhen);
   if (when.includes(null)) return null;
   const items = list(raw.items).filter((c) => itemOf(c) || c === "imports");
-  if (kind === "value" && !items.length) return null;
+  if (kind === "value" && items.length && items.every((c) => c === "imports")) kind = "imports";
+  // without an item, code would have to guess one
+  if ((kind === "value" || kind === "standing") && !items.length) return null;
   const topic = one(raw.topic, Object.keys(TOPICS));
   if (kind === "explain" && !topic) return null;
   return {
@@ -140,5 +143,5 @@ export function readPlan(reply: string): Plan | null {
 }
 
 /** For a reply that is not a plan, how it is asked for again. */
-export const PLAN_AGAIN = "JSON 하나로만, 정해진 부호만 써서 다시 답한다.";
+export const PLAN_AGAIN = "쓸 수 없는 답이다. JSON 하나로만, 정해진 부호만 써서 다시 답한다. value와 standing에는 items가 꼭 있어야 하고, 중국의 재고나 생산량이면 kind는 supply다.";
 

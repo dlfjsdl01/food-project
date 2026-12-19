@@ -690,7 +690,8 @@ const FIELDS = [
 function supply(desk: Desk, whens: When[]): Found {
   const reports = [...desk.input.supply].filter((r) => r.published_on <= desk.today).sort((a, b) => (a.meeting < b.meeting ? 1 : -1));
   const when = whens[0];
-  const span = when.kind === "latest" ? null : when.kind === "ago" ? { from: addDays(desk.today, -when.days - 183), to: addDays(desk.today, -when.days + 183) } : asked(when, desk.today);
+  // "작년보다" is in the table as it is: the latest report beside the year before's
+  const span = when.kind === "latest" || when.kind === "ago" ? null : asked(when, desk.today);
   const own = span ? reports.filter((r) => r.meeting >= monthOf(span.from) && r.meeting <= monthOf(span.to)) : reports;
   if (!own.length) return say(desk, "answered", span ? "그때 발표된 중국 수급표는 없습니다." : "받은 중국 수급표가 없습니다.", "중국 정부는 몇 달에 한 번 수급표를 발표합니다.", ["src", "imp"]);
   const now = own[0];

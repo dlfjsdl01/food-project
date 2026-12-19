@@ -42,6 +42,7 @@ describe("what may be shown", () => {
     ["profit", "평균은 5,200원이라 이윤이 남습니다."],
     ["a vague multiple", "평균의 두 배로 올랐습니다."],
     ["English", "average는 5,200원이었습니다."],
+    ["a claim that there are no rows when there are", "죄송합니다만, 제공된 자료에는 전 해에 관한 내용이 없습니다."],
     ["more than four sentences", "그렇습니다. 그렇습니다. 그렇습니다. 그렇습니다. 그렇습니다."],
     ["nothing", " "],
   ])("holds back %s", (_, text) => expect(problems(text)).not.toEqual([]));
@@ -49,4 +50,8 @@ describe("what may be shown", () => {
 
 it("drops the marks a model puts around its text", () => {
   expect(tidy('**평균은 5,200원이었습니다.**\n\n- 지금은 5,460원입니다.')).toBe("평균은 5,200원이었습니다. 지금은 5,460원입니다.");
+});
+
+it("drops a table drawn after the sentences, and says a price the way the screen does", () => {
+  expect(tidy("평균은 1 kg당 5,200원이었습니다.\n\n| 구분 | 값 |\n| :--- | :--- |\n| 평균 | 5,200원 |")).toBe("평균은 1kg에 5,200원이었습니다.");
 });
