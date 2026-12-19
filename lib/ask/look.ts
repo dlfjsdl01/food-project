@@ -510,7 +510,7 @@ async function buy(desk: Desk, item: Item): Promise<Found> {
   if (!now || !s) return say(desk, "refused", first, `${item.name} 값도 최근 자료가 없어 보여 드리지 못합니다.`, keysFor(item));
   const row = (label: string, days: number) => {
     const p = baseline(points, now.date, days);
-    return { cells: [c(label, p ? { note: ymdShort(p.date) } : {}), p ? strong(num(item, p.value)) : NONE, p ? c("", { change: moved(now.value, p.value) ?? undefined }) : c("")] };
+    return { cells: [c(label, p ? { note: ymdShort(p.date) } : {}), p ? strong(num(item, p.value), { note: unit(item) }) : NONE, p ? c("", { change: moved(now.value, p.value) ?? undefined }) : c("")] };
   };
   return say(
     desk,
@@ -520,9 +520,15 @@ async function buy(desk: Desk, item: Item): Promise<Found> {
     keysFor(item),
     {
       title: item.name,
-      sub: `${unit(item)} 값`,
-      columns: [{ label: "때" }, { label: unit(item) }, { label: "지금은 그때보다" }],
-      rows: [{ cells: [c("지금", { note: ymdShort(now.date) }), strong(num(item, now.value)), c("")], hit: true }, row("일주일 전", 7), row("1년 전", 365)],
+      sub: `날 수는 지난 1년 가운데 값이 있는 ${s.days}일에서 셌습니다`,
+      columns: [{ label: "구분" }, { label: "값" }, { label: "지금은 그때보다" }],
+      rows: [
+        { cells: [c("지금", { note: ymdShort(now.date) }), strong(num(item, now.value), { note: unit(item) }), c("")], hit: true },
+        row("일주일 전", 7),
+        row("1년 전", 365),
+        { cells: [c("지금보다 쌌던 날"), strong(`${s.cheaper}일`), c("")] },
+        { cells: [c("지금보다 비쌌던 날"), strong(`${s.dearer}일`), c("")] },
+      ],
       source: item.source,
       go: item.go,
     },
