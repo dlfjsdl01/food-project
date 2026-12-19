@@ -47,6 +47,7 @@ Source: `components/ui/`. Update this section when it changes.
 - `Sonner`
 - `Table`
 - `Tabs`
+- `Textarea`
 
 ## Rejected patterns
 
