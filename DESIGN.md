@@ -43,8 +43,10 @@ Source: `components/ui/`. Update this section when it changes.
 
 ## Rejected patterns
 
-- Text smaller than 14px, or controls shorter than 44px → [ui-composition](docs/decisions/ui-composition.md)
+- Text smaller than 15px, or controls shorter than 44px → [ui-composition](docs/decisions/ui-composition.md)
 - Price direction shown by color alone → [ui-composition](docs/decisions/ui-composition.md)
+- A change computed in another currency than the value beside it → [ui-composition](docs/decisions/ui-composition.md)
+- Red or blue for anything but a value going up or down → [ui-composition](docs/decisions/ui-composition.md)
 - Raw colors instead of semantic tokens → [ui-composition](docs/decisions/ui-composition.md)
 - Hand-built markup for UI that a shadcn component already provides → [ui-composition](docs/decisions/ui-composition.md)
 
@@ -53,8 +55,12 @@ Source: `components/ui/`. Update this section when it changes.
 - Text size and secondary text contrast → [ui-composition](docs/decisions/ui-composition.md)
 - Button, select, tab, and date input height → [ui-composition](docs/decisions/ui-composition.md)
 - Price up/down marks → [ui-composition](docs/decisions/ui-composition.md)
+- Change currency and comparison basis → [ui-composition](docs/decisions/ui-composition.md)
+- Waiting and normal status colors and marks → [ui-composition](docs/decisions/ui-composition.md)
+- Folding of small, jumpy rows → [ui-composition](docs/decisions/ui-composition.md)
+- Section jump bar → [ui-composition](docs/decisions/ui-composition.md)
 - Date and late-data wording → [ui-composition](docs/decisions/ui-composition.md)
 - Source units and abbreviations on screen → [ui-composition](docs/decisions/ui-composition.md)
-- Sideways-scroll hint on wide tables → [ui-composition](docs/decisions/ui-composition.md)
+- Table columns on narrow screens, and the sideways-scroll hint → [ui-composition](docs/decisions/ui-composition.md)
 - Page shell, section order, and narrow-screen stacking → [ui-composition](docs/decisions/ui-composition.md)
 - Loading, empty, error, and disabled states → [ui-composition](docs/decisions/ui-composition.md)
