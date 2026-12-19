@@ -81,8 +81,16 @@ export async function look(desk: Desk, plan: Plan): Promise<Found> {
     case "why":
       return why(desk, plan, items);
     case "value":
-      return items.length ? values(desk, items, plan) : notUnderstood(desk);
+      if (!items.length) return notUnderstood(desk);
+      return plan.items.includes("imports") ? withoutImports(desk, await values(desk, items, plan)) : values(desk, items, plan);
   }
+}
+
+/** Imports come by the month and do not go in a table of daily values; the reader is told so. */
+function withoutImports(desk: Desk, found: Found): Found {
+  if (found.kind === "said") return found;
+  const note = "수입량은 달마다 나오는 통계라 따로 물어봐 주세요";
+  return { ...found, evidence: { ...found.evidence, sub: [found.evidence.sub, note].filter(Boolean).join(". ") }, next: nextOf(desk, "imp", "when") };
 }
 
 const NOT_KEPT_SAYS: Record<Plan["kept"], string> = {
@@ -423,7 +431,13 @@ async function why(desk: Desk, plan: Plan, items: Item[]): Promise<Found> {
     const found = await imports(desk, { ...plan, kind: "imports" });
     return found.kind === "said" ? found : say(desk, "answered", "수입량이 달라진 까닭을 적어 둔 자료는 없습니다.", "대신 물어보신 때의 수입 통계를 찾았습니다.", ["imp", "when"], found.evidence);
   }
-  const when = plan.when[0].kind === "latest" ? ({ kind: "past", days: 7 } as const) : plan.when[0];
+  const first = plan.when[0];
+  const when: When =
+    first.kind === "latest"
+      ? { kind: "past", days: 7 }
+      : first.kind === "day" // a day moves against the days before it
+        ? { kind: "range", from: addDays(first.date, -7), to: first.date, label: `${ymd(first.date)}까지 일주일` }
+        : first;
   const days = when.kind === "past" || when.kind === "ago" ? when.days : null;
   const main = items[0] ?? itemOf("at.peeled")!;
 
@@ -697,8 +711,8 @@ const FIELDS = [
 function supply(desk: Desk, whens: When[]): Found {
   const reports = [...desk.input.supply].filter((r) => r.published_on <= desk.today).sort((a, b) => (a.meeting < b.meeting ? 1 : -1));
   const when = whens[0];
-  // "작년보다" is in the table as it is: the latest report beside the year before's
-  const span = when.kind === "latest" || when.kind === "ago" ? null : asked(when, desk.today);
+  // reports are months apart, so the last days mean the latest one; "작년보다" is in the table as it is: the latest report beside the year before's
+  const span = when.kind === "day" || when.kind === "range" ? asked(when, desk.today) : null;
   const own = span ? reports.filter((r) => r.meeting >= monthOf(span.from) && r.meeting <= monthOf(span.to)) : reports;
   if (!own.length) return say(desk, "answered", span ? "그때 발표된 중국 수급표는 없습니다." : "받은 중국 수급표가 없습니다.", "중국 정부는 몇 달에 한 번 수급표를 발표합니다.", ["src", "imp"]);
   const now = own[0];

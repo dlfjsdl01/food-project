@@ -85,6 +85,8 @@ export function AskScreen({ fixed, open, history, limit: limited, free }: { fixe
 
   async function askFree(q: string) {
     const before = current;
+    // asked again, a question does not go on from its own earlier answer
+    turns.current = turns.current.filter((t) => t.q !== q);
     show({ q, stage: "read", evidence: null, answer: null, feedback: null, savedOn: null, about: null });
     const own = new AbortController();
     running.current = own;
