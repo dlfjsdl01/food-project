@@ -34,6 +34,8 @@ export async function updateSession(request: NextRequest) {
   const signedIn = !!data?.claims;
   const onLogin = request.nextUrl.pathname === LOGIN_PATH;
 
+  // An address a page calls in the background answers 401 itself; a redirect would hand it the login page.
+  if (request.nextUrl.pathname.startsWith("/api/")) return response;
   if (!signedIn && !onLogin) return redirectKeepingCookies(request, response, LOGIN_PATH);
   if (signedIn && onLogin) return redirectKeepingCookies(request, response, "/");
   return response;
