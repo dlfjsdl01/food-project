@@ -114,7 +114,7 @@ describe("what is not answered", () => {
   it("shows the same four things whatever they say, for a question about buying", async () => {
     const f = await ask({ kind: "buy", items: ["at.peeled"] });
     expect(f).toMatchObject({ status: "refused", answer: { first: "사고파는 판단은 답해 드리지 않습니다.", by: "declined" } });
-    expect(rows(f).map((r) => r[0].split(" | ")[0])).toEqual(["지금", "일주일 전", "1년 전"]);
+    expect(rows(f).map((r) => r[0].split(" | ")[0])).toEqual(["지금", "일주일 전", "1년 전", "지금보다 쌌던 날", "지금보다 비쌌던 날"]);
     expect(text(f)).toMatch(/지금보다 쌌던 날이 \d+일, 비쌌던 날이 \d+일/);
   });
   it("shows last year's month, and that it says nothing about this year, for a question about the future", async () => {

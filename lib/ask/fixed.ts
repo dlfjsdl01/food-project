@@ -215,13 +215,12 @@ export function fixedQuestions(input: DashboardInput, view: DashboardView, extra
   }
 
   if (view.waiting.length) {
-    const sources = view.freshness.filter((f) => f.late).length;
     const daily = view.waiting.map((w) => w.shown).find((s) => s.endsWith(" 값"));
     drafts.push({
       key: "late",
       group: "지금 값",
       q: `왜 어떤 값은 ${daily ? daily.replace(/ 값$/, "") : (view.waiting[0].shown.match(/\d+월/)?.[0] ?? "지난")} 것인가요?`,
-      first: `${view.freshness.length}가지 자료 가운데 ${sources}가지는 새 자료를 기다리고 있습니다.`,
+      first: `${view.waiting.length}가지 값이 새 자료를 기다리고 있습니다.`,
       rest: "올리는 곳마다 시각이 달라 하루 이틀 늦게 나오는 날이 있습니다. 새 자료가 올라오면 자동으로 바뀝니다.",
       evidence: {
         title: "아직 기다리는 자료",

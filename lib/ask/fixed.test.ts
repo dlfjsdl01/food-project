@@ -126,6 +126,8 @@ describe("late sources", () => {
   });
   it("leaves out the question about waiting values when everything is in", () => {
     expect(find(ask(late), "late")!.q).toBe("왜 어떤 값은 12월 15일(화) 것인가요?");
+    const { first, evidence } = find(ask(late), "late")!.answer;
+    expect(first).toBe(`${evidence!.rows.length}가지 값이 새 자료를 기다리고 있습니다.`);
     const view = { ...buildDashboard(late), waiting: [], late: [] } satisfies DashboardView;
     const keys = fixedQuestions(late, view, NO_EXTRA).map((q) => q.key);
     expect(keys).not.toContain("late");
