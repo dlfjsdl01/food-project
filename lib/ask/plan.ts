@@ -125,6 +125,9 @@ export function readPlan(reply: string): Plan | null {
   if (when.includes(null)) return null;
   const items = list(raw.items).filter((c) => itemOf(c) || c === "imports");
   if (kind === "value" && items.length && items.every((c) => c === "imports")) kind = "imports";
+  const missing = one(raw.missing, NOT_KEPT);
+  // the two refusals are easily mixed up; a named company figure settles it
+  if (kind === "not_garlic" && missing && missing !== "other") kind = "not_kept";
   // without an item, code would have to guess one
   if ((kind === "value" || kind === "standing") && !items.length) return null;
   const topic = one(raw.topic, Object.keys(TOPICS));
@@ -138,7 +141,7 @@ export function readPlan(reply: string): Plan | null {
     product: one(raw.product, HS_CODES.map((h) => h.code)),
     by: one(raw.by, ["month", "country", "product"]) ?? "month",
     topic,
-    kept: one(raw.missing, NOT_KEPT) ?? "other",
+    kept: missing ?? "other",
   };
 }
 

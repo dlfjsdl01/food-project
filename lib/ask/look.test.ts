@@ -127,6 +127,7 @@ describe("what is not answered", () => {
     [{ kind: "value", items: ["at.peeled"], when: ["2023-11-03"] }, "2023년 11월 3일(금)의 자료는 없습니다. 2024년 1월 1일부터의 자료를 모아 두었습니다."],
     [{ kind: "not_garlic" }, "마늘 자료만 갖고 있어 답할 수 없습니다."],
     [{ kind: "not_kept", missing: "customer" }, "거래처 자료는 이 서비스에 저장하지 않아"],
+    [{ kind: "not_garlic", missing: "company_stock" }, "이 서비스에 저장하지 않아"],
     [{ kind: "unclear" }, "무엇을 찾으시는지 알아듣지 못했습니다."],
   ])("%j", async (p, said) => expect(text(await ask(p))).toContain(said));
   it("says no cause is on record and shows what moved meanwhile", async () => {
