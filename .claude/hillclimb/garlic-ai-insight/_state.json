@@ -7,6 +7,7 @@
   "cases": "20 dates from public data, scored as one set",
   "model_access": "Gemini free API key (user decision 2026-12-18)",
   "judge": "codex CLI, one call at a time",
+  "model_rename": "2026-12-19: gemini-3.5-flash is deprecated and Google sends its requests to gemini-3.6-flash. Use --model gemini-3.6-flash where the plan below says gemini-3.5-flash.",
   "approved": {
     "date": "2026-12-19",
     "reps": 1,

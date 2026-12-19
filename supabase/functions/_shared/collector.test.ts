@@ -572,8 +572,8 @@ describe("morning insight", () => {
   it("moves to the next model after the first keeps failing, still before 08:00", async () => {
     const { clock, store, ai, tick } = setup("07:20", (req) => (req.model === "gemini-3.8-flash" ? busy : { kind: "ok", json: TEXT }));
     await tickUntil(clock, at("08:00"), tick);
-    expect(ai.asked.map((a) => a.model)).toEqual(["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.5-flash"]);
-    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "ai", model: "gemini-3.5-flash" });
+    expect(ai.asked.map((a) => a.model)).toEqual(["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]);
+    expect(store.insights.get("2026-12-17")).toMatchObject({ kind: "ai", model: "gemini-3.6-flash" });
   });
 
   it("shows the default sentence while every model fails, and replaces it when one answers later", async () => {
@@ -611,7 +611,7 @@ describe("morning insight", () => {
   it("stops under the free limit of each model in a quota day, counting failures", async () => {
     const { clock, ai, tick } = setup("07:20", () => busy);
     await tickUntil(clock, at("16:59"), tick); // the quota day ends at 17:00 in Korea
-    for (const model of ["gemini-3.8-flash", "gemini-3.5-flash"]) expect(ai.asked.filter((a) => a.model === model).length).toBeLessThan(20);
+    for (const model of ["gemini-3.8-flash", "gemini-3.6-flash"]) expect(ai.asked.filter((a) => a.model === model).length).toBeLessThan(20);
   });
 
   it("skips a model whose quota is used up and uses the configured order", async () => {
