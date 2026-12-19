@@ -15,11 +15,11 @@ import {
   type RegionKey,
 } from "@/supabase/functions/_shared/catalog.ts";
 import { type Change, baselineFor, change, latestOnOrBefore } from "@/supabase/functions/_shared/compare.ts";
-import { addDays, addMonths, lastWeekday, monthOf } from "@/supabase/functions/_shared/kst.ts";
+import { addDays, addMonths, dateRange, isWeekday, lastWeekday, monthOf } from "@/supabase/functions/_shared/kst.ts";
 
-import { fmt, greeting, isIsoDay, joinAnd, md, ymLabel, ymd } from "./format";
+import { fmt, greeting, isIsoDay, md, ymLabel, ymd } from "./format";
 
-export { type Change, baselineFor, change };
+export type { Change };
 
 // ───────────── input rows ─────────────
 
@@ -88,7 +88,7 @@ export type DashboardInput = {
   /** The latest date any daily source has data for. */
   latest: string;
   cmp: CmpKey;
-  /** Daily rates up to the reference date: CNY for the price history, USD for the KPI. */
+  /** Daily 원/위안 rates up to the reference date, over the chart range. */
   fx: FxRow[];
   fxMonthly: FxMonthRow[];
   /** All regions' grade prices from about 40 days before the reference date (and a year before that when comparing with last year). */
@@ -118,11 +118,24 @@ export type DashboardInput = {
 
 // ───────────── shared rules ─────────────
 
-export const CMP: Record<CmpKey, { days: number; toggle: string; header: string }> = {
-  d1: { days: 1, toggle: "전일 대비", header: "전일 대비" },
-  w1: { days: 7, toggle: "전주 대비", header: "전주 대비" },
-  y1: { days: 365, toggle: "전년 같은 날", header: "전년 같은 날 대비" },
+/** How each comparison is worded: alone, before a change ("보다") and after "비교한" ("과"). */
+export const CMP: Record<CmpKey, { days: number; ago: string; than: string; withIt: string }> = {
+  d1: { days: 1, ago: "하루 전", than: "하루 전보다", withIt: "하루 전과" },
+  w1: { days: 7, ago: "일주일 전", than: "일주일 전보다", withIt: "일주일 전과" },
+  y1: { days: 365, ago: "1년 전", than: "1년 전보다", withIt: "1년 전과" },
 };
+export const DEFAULT_CMP: CmpKey = "w1";
+
+/** A baseline further than this before the wanted day is not that day's comparison. */
+const BASELINE_SLACK_DAYS = 10;
+/** A region whose last quote of a grade is older than this is left out of the table. */
+const QUOTE_DAYS = 10;
+/** How far back a value is still shown, with its date, when nothing newer came. */
+const WINDOW_DAYS = 30;
+/** Missing weekdays of a daily source that deserve a notice of their own. */
+const ALERT_WEEKDAYS = 2;
+/** Trades and imports under this weight are folded away. */
+const SMALL_KG = 1000;
 
 /** The reference date from the address bar: a real date no later than the latest data, or the latest. */
 export function pickDate(param: string | undefined, latest: string): string {
@@ -131,7 +144,7 @@ export function pickDate(param: string | undefined, latest: string): string {
 }
 
 export function pickCmp(param: string | undefined): CmpKey {
-  return param === "w1" || param === "y1" ? param : "d1";
+  return param === "d1" || param === "y1" ? param : DEFAULT_CMP;
 }
 
 /**
@@ -152,21 +165,51 @@ export function importMonths(date: string, months: CustomsMonth[], ymParam: stri
   return { expected, shown, late: shown !== expected, options, selected };
 }
 
-const fxSeries = new WeakMap<FxRow[], Record<string, { date: string; krw: number }[]>>();
+/**
+ * A change as the screen words it: the same percentage as `change()`, "변동 없음"
+ * when flat, and with `amount` the difference between the two values as shown.
+ */
+export function moved(now: number | null | undefined, base: number | null | undefined, amount?: { unit: string; digits?: number }): Change | null {
+  const c = change(now, base);
+  if (!c) return null;
+  if (c.dir === "flat") return { dir: "flat", text: "– 변동 없음" };
+  if (!amount) return c;
+  const digits = amount.digits ?? 0;
+  const diff = Math.abs(Number(now!.toFixed(digits)) - Number(base!.toFixed(digits)));
+  const [mark, pct] = c.text.split(" ");
+  return Number(diff.toFixed(digits)) === 0 ? c : { dir: c.dir, text: `${mark} ${fmt(diff, digits)}${amount.unit} (${pct})` };
+}
 
-/** The rate of the latest day on or before a date. */
-function rateOn(fx: FxRow[], currency: "CNY" | "USD", date: string): { date: string; krw: number } | null {
-  let by = fxSeries.get(fx);
-  if (!by) {
-    by = { CNY: [], USD: [] };
-    for (const r of fx) by[r.currency].push({ date: r.rate_date, krw: Number(r.krw) });
-    for (const k of Object.keys(by)) by[k].sort((a, b) => (a.date < b.date ? -1 : 1));
-    fxSeries.set(fx, by);
+type Point = { date: string; value: number };
+
+/** The point to compare with, or null when the closest one is too far before the wanted day. */
+export function baseline<T extends { date: string }>(points: T[], refDate: string, days: number): T | null {
+  const found = baselineFor(points, refDate, days);
+  return found && found.date >= addDays(refDate, -days - BASELINE_SLACK_DAYS) ? found : null;
+}
+
+const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : 1);
+
+const cnySeries = new WeakMap<FxRow[], Point[]>();
+
+function cnyPoints(fx: FxRow[]): Point[] {
+  let pts = cnySeries.get(fx);
+  if (!pts) {
+    pts = fx
+      .filter((r) => r.currency === "CNY")
+      .map((r) => ({ date: r.rate_date, value: Number(r.krw) }))
+      .sort(byDate);
+    cnySeries.set(fx, pts);
   }
-  const pts = by[currency];
+  return pts;
+}
+
+/** The 원/위안 rate of the latest day on or before a date. */
+function cnyOn(fx: FxRow[], date: string): Point | null {
+  const pts = cnyPoints(fx);
   let lo = 0;
   let hi = pts.length - 1;
-  let found: { date: string; krw: number } | null = null;
+  let found: Point | null = null;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
     if (pts[mid].date <= date) {
@@ -178,57 +221,96 @@ function rateOn(fx: FxRow[], currency: "CNY" | "USD", date: string): { date: str
 }
 
 const round = (n: number) => Math.round(n);
-const tons = (kg: number) => Math.round(kg / 10) / 100; // two decimals, so 40 kg reads 0.04톤
+const monthName = (ym: string) => `${Number(ym.slice(5, 7))}월`;
+
+/** Weekdays after `last` up to and including `date`: the days a daily source still owes. */
+function missingWeekdays(last: string, date: string): number {
+  return last >= date ? 0 : dateRange(addDays(last, 1), date).filter(isWeekday).length;
+}
 
 // ───────────── output ─────────────
 
+/** The day a value is from, when it is not the reference day; late when a newer one was due. */
+export type AsOf = { text: string; late: boolean } | null;
+
 export type ChinaCell =
-  | { kind: "price"; low: number; high: number; krwPerKg: number | null; change: Change | null; date: string; late: boolean; spark: number[] }
+  | { kind: "price"; low: number; high: number; krwPerKg: number | null; change: Change | null; date: string; asOf: AsOf; spark: number[] }
   | { kind: "none" };
-export type ChinaRegion = { key: RegionKey; ko: string; cn: string; date: string | null; late: boolean; grades: Record<GradeKey, ChinaCell> };
+export type ChinaRegion = { key: RegionKey; ko: string; cn: string; grades: Record<GradeKey, ChinaCell> };
 
-export type AtRow =
-  | { kind: "trade"; item: string; origin: "국산" | "수입"; tons: number; avg: number; min: number | null; max: number | null; change: Change | null; date: string; late: boolean }
-  | { kind: "none"; item: string; origin: "국산" | "수입"; date: string | null; late: boolean };
+/** Why a price in 원 moved: the price abroad, the exchange rate, and the two together. */
+export type Why = { title: string; text: string; parts: { label: string; change: Change }[] };
 
-export type KamisCell = { price: number; unit: string; krwPerKg: number | null };
-export type KamisRow = { name: string; wholesale: KamisCell | null; retail: KamisCell | null; change: Change | null; date: string | null; late: boolean };
+export type AtRow = { item: string; origin: "국산" | "수입"; kg: number; avg: number; change: Change | null };
+export type AtView = {
+  date: string | null;
+  asOf: AsOf;
+  /** A tonne or more that day, most traded first. */
+  rows: AtRow[];
+  small: AtRow[];
+  /** Items of the last weeks that did not trade that day. */
+  absent: string[];
+};
+
+export type KamisCell = { krwPerKg: number; change: Change | null; asOf: AsOf };
+export type KamisRow = { name: string; variety: string; wholesale: KamisCell | null; retail: KamisCell | null };
+export type KamisView = { date: string | null; asOf: AsOf; rows: KamisRow[] };
 
 export type ImportRow = {
   country: string;
   countryName: string;
   hsCode: string;
   item: string;
-  tons: number;
+  /** What the item covers, in brackets in the customs name. */
+  itemNote: string | null;
+  kg: number;
   kusd: number;
   usdPerKg: number | null;
   krwPerKg: number | null;
-  yoy: Change | null;
-  noLastYear: boolean;
+  /** `none`: nothing came a year before; `unknown`: that month is not on record. */
+  yoy: Change | "none" | "unknown";
 };
 
-/** China's frozen garlic with duty added, beside what 서울가락 paid in the same month. */
-export type FrozenCost = { month: string; krwPerKg: number; wholesale: { krwPerKg: number; tons: number } | null };
-export type Kpi = { label: string; value: string | null; unit: string; sub: string; change: Change | null; asOf: string; late: boolean };
+/** China's frozen garlic with duty added, beside what 서울가락 paid in the same month. price + duty = total as shown. */
+export type FrozenCost = { month: string; price: number; duty: number; total: number; wholesale: { krwPerKg: number; tons: number } | null };
+
+export type SectionId = "top" | "china" | "domestic" | "trend" | "imports" | "supply";
+export type Kpi = {
+  name: string;
+  sub: string;
+  /** The section the number comes from. */
+  section: SectionId;
+  value: string | null;
+  unit: string;
+  change: Change | null;
+  asOf: AsOf;
+  spark: number[];
+};
+export type KpiGroup = { title: string; basis: string; /** Said instead of a change that has no baseline. */ noBaseline: string; kpis: Kpi[] };
 export type Freshness = { label: string; value: string; late: boolean };
-export type ChartSeries = { title: string; unit: string; monthly: boolean; points: { date: string; value: number }[] };
+export type LateNotice = { title: string; text: string };
+export type ChartSeries = { title: string; short: string; monthly: boolean; /** The last day (or month) of the range. */ end: string; points: Point[] };
 export type SupplyCell = { label: string; value: string | null; unit: string; sub: string | null; change?: Change | null };
-export type SupplyView = { meetingYm: string; meeting: string; publishedOn: string; forecast: string | null; origin: string; cells: SupplyCell[] };
+export type SupplyView = { meetingYm: string; meeting: string; forecast: string | null; cells: SupplyCell[] };
 
 export type InsightView = { headline: string; points: InsightRow["points"]; byAi: boolean; asOf: string };
 
 export type DashboardView = {
-  greeting: string;
+  title: string;
+  subtitle: string;
   date: string;
   latest: string;
   cmp: CmpKey;
   beforeRecord: boolean;
-  alerts: string[];
+  alerts: LateNotice[];
   freshness: Freshness[];
-  kpis: Kpi[];
+  daily: KpiGroup;
+  monthly: KpiGroup;
   china: ChinaRegion[];
-  at: AtRow[];
-  kamis: KamisRow[];
+  /** 진샹 종합, for each grade that has both days. */
+  chinaWhy: Record<GradeKey, Why | null>;
+  at: AtView;
+  kamis: KamisView;
   charts: ChartSeries[];
   imports: {
     selected: string | null;
@@ -236,8 +318,11 @@ export type DashboardView = {
     countries: { code: string; name: string }[];
     country: string;
     rows: ImportRow[];
+    /** Under a tonne. */
+    small: ImportRow[];
     total: ImportRow | null;
     frozenCost: FrozenCost | null;
+    frozenWhy: Why | null;
   };
   supply: SupplyView | null;
   insight: InsightView | null;
@@ -245,102 +330,67 @@ export type DashboardView = {
 
 // ───────────── builders ─────────────
 
+const NO_WHY: Record<GradeKey, Why | null> = { mill: null, ybhj: null, hhj: null, zdhj: null, ls: null };
+const NO_IMPORTS = { countries: [], country: "all", rows: [], small: [], total: null, frozenCost: null, frozenWhy: null };
+
 export function buildDashboard(input: DashboardInput): DashboardView {
   const { date, cmp } = input;
   const days = CMP[cmp].days;
-  const base = {
-    greeting: greeting(input.today, date, input.latest),
-    date,
-    latest: input.latest,
-    cmp,
-  };
+  const base = { ...greeting(input.today, date, input.latest), date, latest: input.latest, cmp };
+  const group = { title: "", basis: "", noBaseline: "", kpis: [] };
   if (date < RECORD_START) {
     return {
       ...base,
-      greeting: `${ymd(date)} 자료를 찾고 있습니다`,
+      subtitle: `${ymd(date)} 기록을 찾고 있습니다`,
       beforeRecord: true,
       alerts: [],
       freshness: [],
-      kpis: [],
+      daily: group,
+      monthly: group,
       china: [],
-      at: [],
-      kamis: [],
+      chinaWhy: NO_WHY,
+      at: { date: null, asOf: null, rows: [], small: [], absent: [] },
+      kamis: { date: null, asOf: null, rows: [] },
       charts: [],
-      imports: { selected: null, options: [], countries: [], country: "all", rows: [], total: null, frozenCost: null },
+      imports: { selected: null, options: [], ...NO_IMPORTS },
       supply: null,
       insight: null,
     };
   }
 
-  const alerts: string[] = [];
-  const china = buildChina(input, days);
+  const months = importMonths(date, input.customsMonths, input.ym);
+  const { china, chinaWhy, jinxiang } = buildChina(input, days);
   const at = buildAt(input, days);
   const kamis = buildKamis(input, days);
-  const months = importMonths(date, input.customsMonths, input.ym);
-  const imports = buildImports(input, months.selected);
   const supply = buildSupply(input);
-  const cny = rateOn(input.fx, "CNY", date);
-  const usd = rateOn(input.fx, "USD", date);
-  const fxLate = !cny || cny.date < lastWeekday(date);
-
-  // late notices, one sentence per source
-  const lateRegions = china.filter((r) => r.late);
-  const stale = lateRegions.filter((r) => r.date);
-  const silent = lateRegions.filter((r) => !r.date);
-  const regionNames = (rs: ChinaRegion[]) => joinAnd(rs.map((r) => ({ text: `${r.ko}(${r.cn})`, spoken: r.ko })));
-  if (stale.length) {
-    const lastDates = [...new Set(stale.map((r) => r.date!))];
-    const last =
-      lastDates.length === 1
-        ? `마지막으로 받은 ${md(lastDates[0])} 값을 보여 드립니다.`
-        : `마지막으로 받은 값을 보여 드립니다(${stale.map((r) => `${r.ko} ${md(r.date!)}`).join(", ")}).`;
-    alerts.push(`大蒜网에 ${regionNames(stale)}의 ${md(date)} 시세가 올라오지 않아, ${last}`);
-  }
-  if (silent.length) alerts.push(`${regionNames(silent)}의 시세는 최근 30일 동안 大蒜网에 올라오지 않았습니다.`);
-  const atDate = at.find((r) => r.date)?.date ?? null;
-  const atLate = at.some((r) => r.late);
-  if (atLate) alerts.push(`전국 도매시장 거래가(aT)는 ${md(date)} 자료가 아직 다 들어오지 않아 ${atDate ? `${md(atDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
-  const kamisDate = kamis.find((r) => r.date)?.date ?? null;
-  const kamisLate = kamis.length === 0 || kamis.some((r) => r.late);
-  if (kamisLate) alerts.push(`도·소매 조사 가격(KAMIS)은 ${md(lastWeekday(date))} 공시가 늦어 ${kamisDate ? `${md(kamisDate)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
-  if (months.late) {
-    alerts.push(
-      `관세청 수입 통계는 ${ymLabel(months.expected)}분이 아직 확정되지 않아 ${months.shown ? `${ymLabel(months.shown)}분을 보여 드립니다.` : "보여 드릴 달이 없습니다."}`,
-    );
-  }
-  if (fxLate) alerts.push(`환율은 ${md(lastWeekday(date))} 값이 아직 없어 ${cny ? `${md(cny.date)} 값입니다.` : "보여 드릴 값이 없습니다."}`);
-
-  const unread = date === input.latest ? input.supplyNotices.filter((n) => !input.supply.some((r) => r.meeting === n.meeting)).sort((a, b) => (a.meeting < b.meeting ? 1 : -1))[0] : undefined;
-  if (unread) alerts.push(`중국 수급표 새 발표(${ymLabel(unread.meeting)})를 아직 읽지 못했습니다.${supply ? " 지난 발표 값을 보여 드립니다." : ""}`);
-
-  const chinaDate = china.reduce<string | null>((m, r) => (r.date && (!m || r.date > m) ? r.date : m), null);
-  const freshness: Freshness[] = [
-    {
-      label: "중국 산지 시세 (大蒜网)",
-      value: chinaDate ? `${md(chinaDate)}${lateRegions.length ? ` · ${lateRegions.length}곳은 새 자료 아직 없음` : ""}` : "자료 없음",
-      late: lateRegions.length > 0,
-    },
-    { label: "전국 도매시장 거래가 (aT)", value: atDate ? `${md(atDate)}${atLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: atLate },
-    { label: "도·소매 조사 가격 (KAMIS)", value: kamisDate ? `${md(kamisDate)}${kamisLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: kamisLate },
-    { label: "수입 통계 (관세청)", value: months.shown ? `${ymLabel(months.shown)}분${months.late ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: months.late },
-    { label: "중국 수급표", value: supply ? `${ymLabel(supply.meetingYm)} 발표${unread ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: !!unread },
-    { label: "환율", value: cny ? `${md(cny.date)}${fxLate ? " · 새 자료 아직 없음" : ""}` : "자료 없음", late: fxLate },
-  ];
+  const { alerts, freshness } = buildStatus(input, { at, kamis, months, supply });
 
   return {
     ...base,
     beforeRecord: false,
     alerts,
     freshness,
-    kpis: buildKpis(input, { china, at, kamis, months, cny, usd, fxLate, days }),
+    daily: {
+      title: "매일 바뀌는 값",
+      basis: `${md(date)} · ${CMP[cmp].than}`,
+      noBaseline: `${CMP[cmp].ago} 자료 없음`,
+      kpis: buildDailyKpis(input, days, jinxiang, at),
+    },
+    monthly: {
+      title: "매달 나오는 값",
+      basis: `${months.shown ? `${monthName(months.shown)} · ` : ""}1년 전 같은 달보다`,
+      noBaseline: "1년 전 자료 없음",
+      kpis: buildMonthlyKpis(input, months),
+    },
     china,
+    chinaWhy,
     at,
     kamis,
     charts: buildCharts(input, months.options),
     imports: {
       selected: months.selected,
       options: months.options.map((ym) => ({ ym, label: ymLabel(ym) })),
-      ...imports,
+      ...buildImports(input, months.selected),
     },
     supply,
     insight: input.insight
@@ -349,296 +399,452 @@ export function buildDashboard(input: DashboardInput): DashboardView {
   };
 }
 
-function buildChina(input: DashboardInput, days: number): ChinaRegion[] {
+/** The day a daily value is from; `due` is the day it should have been from. */
+function asOf(valueDate: string, date: string, due: string): AsOf {
+  return valueDate === date ? null : { text: `${md(valueDate)} 값`, late: valueDate < due };
+}
+
+/** How many days running, in words people say aloud. */
+function running(n: number): string {
+  return `${{ 2: "이틀", 3: "사흘", 4: "나흘" }[n] ?? `${n}일`}째`;
+}
+
+/** Where each source stands, and a notice for a daily source that has owed two weekdays or more. */
+function buildStatus(input: DashboardInput, ctx: { at: AtView; kamis: KamisView; months: ReturnType<typeof importMonths>; supply: SupplyView | null }) {
   const { date } = input;
-  const windowStart = addDays(date, -30);
-  const sparkStart = addDays(date, -29);
-  return REGIONS.map((region) => {
+  const viewingLatest = date === input.latest;
+  const alerts: LateNotice[] = [];
+  const notice = (name: string, source: string, last: string | null, shownDate = last) => {
+    if (!last) {
+      if (viewingLatest) alerts.push({ title: `${name} 값이 들어오지 않고 있습니다`, text: `최근 한 달 동안 받은 자료가 없습니다. ${source} 다시 자료를 올리면 자동으로 채워집니다.` });
+      return;
+    }
+    const n = missingWeekdays(last, date);
+    if (n < ALERT_WEEKDAYS) return;
+    alerts.push({
+      title: `${name} 값이 ${running(n)} 들어오지 않았습니다`,
+      text: `마지막으로 받은 ${md(shownDate ?? last)} 값을 보여 드립니다.${viewingLatest ? ` ${source} 다시 자료를 올리면 자동으로 채워집니다.` : ""}`,
+    });
+  };
+  const waiting = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " 값입니다. 새 자료가 아직 없습니다" : ""}` : "자료 없음");
+
+  // China: each region posts its own article
+  const posted = REGIONS.map((r) => ({ ko: r.ko, date: latestArticle(input, r.key) }));
+  const newest = posted.reduce<string | null>((m, r) => (r.date && (!m || r.date > m) ? r.date : m), null);
+  const behind = posted.filter((r) => r.date !== date);
+  let chinaText = waiting(newest, newest !== date);
+  if (newest && behind.length && !posted.every((r) => r.date === newest)) {
+    const days = [...new Set(behind.map((r) => r.date))].sort().reverse();
+    chinaText = days
+      .map((d) => {
+        const names = behind.filter((r) => r.date === d).map((r) => r.ko);
+        return d ? `${names.length}곳은 ${md(d)} 값입니다 (${names.join(", ")})` : `${names.length}곳은 최근 ${WINDOW_DAYS}일 시세가 없습니다 (${names.join(", ")})`;
+      })
+      .join(". ");
+  }
+  notice("중국 산지 시세", "大蒜网이", newest);
+
+  const collected = input.atDays.filter((d) => d.complete && d.trade_date <= date).reduce<string | null>((m, d) => (!m || d.trade_date > m ? d.trade_date : m), null);
+  notice("국내 도매시장", "aT가", ctx.at.date && collected, ctx.at.date);
+  notice("도·소매 조사 가격(KAMIS)", "KAMIS가", ctx.kamis.date);
+  const cny = cnyOn(input.fx, date);
+  notice("환율", "한국은행이", cny?.date ?? null);
+
+  const unread = viewingLatest ? input.supplyNotices.filter((n) => !input.supply.some((r) => r.meeting === n.meeting)).sort((a, b) => (a.meeting < b.meeting ? 1 : -1))[0] : undefined;
+  const { at, kamis, months, supply } = ctx;
+  const atLate = !at.date || !!at.asOf?.late;
+  const kamisLate = !kamis.date || !!kamis.asOf?.late;
+  const fxLate = !cny || cny.date < lastWeekday(date);
+  const freshness: Freshness[] = [
+    { label: "중국 산지 시세 (大蒜网)", value: chinaText, late: behind.length > 0 },
+    { label: "전국 도매시장 거래가 (aT)", value: waiting(at.date, atLate), late: atLate },
+    { label: "도·소매 조사 가격 (KAMIS)", value: waiting(kamis.date, kamisLate), late: kamisLate },
+    {
+      label: "수입 통계 (관세청)",
+      value: months.shown ? `${ymLabel(months.shown)}분${months.late ? `입니다. ${monthName(months.expected)}분은 아직 확정되지 않았습니다` : ""}` : "자료 없음",
+      late: months.late,
+    },
+    {
+      label: "중국 수급표",
+      value: `${supply ? `${ymLabel(supply.meetingYm)} 발표` : "자료 없음"}${unread ? `. 새 발표(${ymLabel(unread.meeting)})를 아직 읽지 못했습니다` : ""}`,
+      late: !supply || !!unread,
+    },
+    { label: "환율", value: waiting(cny?.date ?? null, fxLate), late: fxLate },
+  ];
+  return { alerts, freshness };
+}
+
+/** The last day a region posted anything, within the window. */
+function latestArticle(input: DashboardInput, region: RegionKey): string | null {
+  const from = addDays(input.date, -WINDOW_DAYS);
+  let last: string | null = null;
+  const see = (d: string) => {
+    if (d <= input.date && d >= from && (!last || d > last)) last = d;
+  };
+  for (const a of input.chinaArticles) if (a.region === region) see(a.price_date);
+  for (const p of input.china) if (p.region === region) see(p.price_date);
+  return last;
+}
+
+type ChinaPoint = { date: string; low: number; high: number; mid: number; rate: number | null; krw: number | null };
+
+function buildChina(input: DashboardInput, days: number) {
+  const { date } = input;
+  const series = new Map<string, ChinaPoint[]>();
+  for (const r of input.china) {
+    if (r.price_date > date) continue;
+    const low = Number(r.low);
+    const high = Number(r.high);
+    const mid = (low + high) / 2;
+    const rate = cnyOn(input.fx, r.price_date)?.value ?? null;
+    const key = `${r.region}|${r.grade}`;
+    const pts = series.get(key) ?? [];
+    pts.push({ date: r.price_date, low, high, mid, rate, krw: rate == null ? null : mid * JIN_PER_KG * rate });
+    series.set(key, pts);
+  }
+  for (const pts of series.values()) pts.sort(byDate);
+  const of = (region: RegionKey, grade: GradeKey) => series.get(`${region}|${grade}`) ?? [];
+
+  const china: ChinaRegion[] = REGIONS.map((region) => {
     const grades = {} as Record<GradeKey, ChinaCell>;
-    let regionDate: string | null = null;
-    for (const a of input.chinaArticles) {
-      if (a.region === region.key && a.price_date <= date && a.price_date >= windowStart && (!regionDate || a.price_date > regionDate)) regionDate = a.price_date;
-    }
     for (const g of GRADES) {
-      const pts = input.china
-        .filter((r) => r.region === region.key && r.grade === g.key && r.price_date <= date)
-        .map((r) => ({ date: r.price_date, low: Number(r.low), high: Number(r.high), mid: (Number(r.low) + Number(r.high)) / 2 }))
-        .sort((a, b) => (a.date < b.date ? -1 : 1));
-      const cur = latestOnOrBefore(pts, date);
-      if (!cur || cur.date < windowStart) {
-        grades[g.key] = { kind: "none" };
-        continue;
-      }
-      if (!regionDate || cur.date > regionDate) regionDate = cur.date;
-      const rate = rateOn(input.fx, "CNY", cur.date);
-      const prev = baselineFor(pts, cur.date, days);
-      grades[g.key] = {
-        kind: "price",
-        low: cur.low,
-        high: cur.high,
-        krwPerKg: rate ? round(cur.mid * JIN_PER_KG * rate.krw) : null,
-        change: change(cur.mid, prev?.mid),
-        date: cur.date,
-        late: cur.date < date,
-        spark: pts.filter((p) => p.date >= sparkStart).map((p) => p.mid),
-      };
+      const pts = of(region.key, g.key);
+      const cur = pts.at(-1);
+      grades[g.key] =
+        cur && cur.date >= addDays(date, -QUOTE_DAYS)
+          ? {
+              kind: "price",
+              low: cur.low,
+              high: cur.high,
+              krwPerKg: cur.krw == null ? null : round(cur.krw),
+              change: moved(cur.krw, baseline(pts, cur.date, days)?.krw),
+              date: cur.date,
+              asOf: asOf(cur.date, date, date),
+              spark: spark(pts.map((p) => ({ date: p.date, value: p.krw })), date),
+            }
+          : { kind: "none" };
     }
-    return { key: region.key, ko: region.ko, cn: region.cn, date: regionDate, late: !regionDate || regionDate < date, grades };
+    return { key: region.key, ko: region.ko, cn: region.cn, grades };
   });
-}
 
-function buildAt(input: DashboardInput, days: number): AtRow[] {
-  const { date } = input;
-  const dayInfo = new Map(input.atDays.map((d) => [d.trade_date, d]));
-  const tradedDays = new Set(input.atDaily.map((r) => r.trade_date));
-  const complete = (d: string) => !!dayInfo.get(d)?.complete;
-  // The reference day counts once it was collected after it ended; until then the last complete trading day is shown as late.
-  let shown: string | null = null;
-  let late = false;
-  if (complete(date)) shown = date;
-  else {
-    late = true;
-    shown = [...tradedDays].filter((d) => d < date && complete(d)).sort().at(-1) ?? null;
+  const chinaWhy = { ...NO_WHY };
+  for (const g of GRADES) {
+    const pts = of("jinxiang", g.key);
+    const cur = pts.at(-1);
+    const prev = cur && cur.date >= addDays(date, -QUOTE_DAYS) ? baseline(pts, cur.date, days) : null;
+    if (!cur || !prev) continue;
+    chinaWhy[g.key] = explain(`진샹 ${g.ko}, 왜 변했나`, {
+      price: { name: "중국 값", label: "중국 값 (위안)", change: moved(cur.mid, prev.mid) },
+      rate: { label: "원/위안 환율", change: moved(cur.rate, prev.rate) },
+      krw: { name: "원화로는", label: "원화로 본 값", change: moved(cur.krw, prev.krw) },
+    });
   }
-
-  const combos: { item: string; origin: "국산" | "수입" }[] = [...AT_CORE_ROWS];
-  const seen = new Set(combos.map((c) => `${c.item}|${c.origin}`));
-  const since = addDays(date, -45);
-  for (const r of [...input.atDaily].sort((a, b) => a.item_group.localeCompare(b.item_group, "ko") || a.origin_group.localeCompare(b.origin_group, "ko"))) {
-    const key = `${r.item_group}|${r.origin_group}`;
-    if (r.trade_date >= since && r.trade_date <= date && !seen.has(key)) {
-      seen.add(key);
-      combos.push({ item: r.item_group, origin: r.origin_group });
-    }
-  }
-
-  return combos.map(({ item, origin }) => {
-    const series = input.atDaily
-      .filter((r) => r.item_group === item && r.origin_group === origin && Number(r.volume_kg) > 0 && complete(r.trade_date))
-      .map((r) => ({ date: r.trade_date, r, avg: Number(r.value_krw) / Number(r.volume_kg) }))
-      .sort((a, b) => (a.date < b.date ? -1 : 1));
-    const today = shown ? series.find((p) => p.date === shown) : undefined;
-    if (!shown || !today) return { kind: "none" as const, item, origin, date: shown, late };
-    const prev = baselineFor(series, shown, days);
-    return {
-      kind: "trade" as const,
-      item,
-      origin,
-      tons: tons(Number(today.r.volume_kg)),
-      avg: round(today.avg),
-      min: today.r.min_krw_per_kg == null ? null : round(Number(today.r.min_krw_per_kg)),
-      max: today.r.max_krw_per_kg == null ? null : round(Number(today.r.max_krw_per_kg)),
-      change: change(today.avg, prev?.avg),
-      date: shown,
-      late,
-    };
-  });
+  return { china, chinaWhy, jinxiang: of("jinxiang", "ybhj") };
 }
 
-function kamisName(r: KamisDailyRow): string {
-  if (r.item_code === "258") return "깐마늘 (국산)";
-  return `피마늘 ${r.row_variety}`.trim();
+/** The last 30 days' values, for the small line beside a number. */
+function spark(points: { date: string; value: number | null }[], date: string): number[] {
+  const from = addDays(date, -WINDOW_DAYS + 1);
+  return points.flatMap((p) => (p.value != null && p.date >= from && p.date <= date ? [p.value] : []));
 }
 
-function buildKamis(input: DashboardInput, days: number): KamisRow[] {
-  const { date } = input;
-  const rows = input.kamis.filter((r) => r.survey_date <= date);
-  const shown = rows.reduce<string | null>((m, r) => (!m || r.survey_date > m ? r.survey_date : m), null);
-  const late = !shown || shown < lastWeekday(date);
-  const keys: { item: string; variety: string; name: string }[] = [];
-  for (const r of [...rows].sort((a, b) => a.item_code.localeCompare(b.item_code) || a.row_variety.localeCompare(b.row_variety, "ko"))) {
-    // 258 first, then 244's varieties
-    if (!keys.some((k) => k.item === r.item_code && k.variety === r.row_variety)) keys.push({ item: r.item_code, variety: r.row_variety, name: kamisName(r) });
-  }
-  keys.sort((a, b) => (a.item === "258" ? -1 : b.item === "258" ? 1 : a.name.localeCompare(b.name, "ko")));
+const PCT = /[\d.,]+%/;
 
-  const cell = (r: KamisDailyRow | undefined): KamisCell | null =>
-    r && r.unit_price != null
-      ? { price: round(Number(r.unit_price)), unit: `${r.unit_size == null ? "" : fmt(Number(r.unit_size), Number(r.unit_size) % 1 ? 1 : 0)}${r.unit ?? ""}`, krwPerKg: r.krw_per_kg == null ? null : round(Number(r.krw_per_kg)) }
-      : null;
-
-  return keys.map(({ item, variety, name }) => {
-    const of = (kind: "wholesale" | "retail") => rows.filter((r) => r.item_code === item && r.row_variety === variety && r.kind === kind);
-    const w = of("wholesale").find((r) => r.survey_date === shown);
-    const rt = of("retail").find((r) => r.survey_date === shown);
-    const series = of("wholesale")
-      .filter((r) => r.krw_per_kg != null)
-      .map((r) => ({ date: r.survey_date, v: Number(r.krw_per_kg) }))
-      .sort((a, b) => (a.date < b.date ? -1 : 1));
-    const prev = shown ? baselineFor(series, shown, days) : null;
-    return {
-      name,
-      wholesale: cell(w),
-      retail: cell(rt),
-      change: w?.krw_per_kg != null ? change(Number(w.krw_per_kg), prev?.v) : null,
-      date: shown,
-      late,
-    };
-  });
-}
-
-const HS_NAME = Object.fromEntries(HS_CODES.map((h) => [h.code, h.name]));
-
-function importRow(cur: CustomsRow[], prev: CustomsRow[], usdKrw: number | null, label: { country: string; countryName: string; hsCode: string; item: string }): ImportRow {
-  const w = cur.reduce((s, r) => s + Number(r.weight_kg), 0);
-  const v = cur.reduce((s, r) => s + Number(r.value_usd), 0);
-  const pw = prev.reduce((s, r) => s + Number(r.weight_kg), 0);
-  const usdPerKg = w > 0 ? v / w : null;
+/** Splits a change in 원 into the price abroad and the exchange rate, and says in a sentence which way each pulled. */
+function explain(
+  title: string,
+  x: { price: { name: string; label: string; change: Change | null }; rate: { label: string; change: Change | null }; krw: { name: string; label: string; change: Change | null } },
+): Why | null {
+  const [p, r, k] = [x.price.change, x.rate.change, x.krw.change];
+  if (!p || !r || !k) return null;
+  const did = (c: Change) => (c.dir === "up" ? "올랐습니다" : "내렸습니다");
+  const pulling = (c: Change) => (c.dir === "up" ? "올라" : "내려");
+  const pct = k.text.match(PCT)?.[0] ?? "";
+  const opposite = p.dir !== "flat" && r.dir !== "flat" && p.dir !== r.dir;
+  let cause: string;
+  if (p.dir === "flat" && r.dir === "flat") cause = `${x.price.name}과 환율이 모두 거의 그대로여서`;
+  else if (p.dir === "flat") cause = `${x.price.name}은 그대로인데 환율이 ${pulling(r)}`;
+  else if (r.dir === "flat") cause = `환율은 그대로인데 ${x.price.name}이 ${pulling(p)}`;
+  else if (opposite) cause = `${x.price.name}은 ${p.dir === "up" ? "올랐지만" : "내렸지만"} 환율이 ${pulling(r)}`;
+  else cause = `${x.price.name}과 환율이 모두 ${pulling(p)}`;
+  const result = k.dir === "flat" ? "거의 그대로입니다." : `${pct}${opposite && k.dir === p.dir ? "만" : ""} ${did(k)}.`;
   return {
-    ...label,
-    tons: Math.round(w / 100) / 10,
-    kusd: Math.round(v / 100) / 10,
-    usdPerKg,
-    krwPerKg: usdPerKg != null && usdKrw != null ? round(usdPerKg * usdKrw) : null,
-    yoy: pw > 0 ? change(w, pw) : null,
-    noLastYear: pw <= 0,
+    title,
+    text: `${cause} ${x.krw.name} ${result}`,
+    parts: [
+      { label: x.price.label, change: p },
+      { label: x.rate.label, change: r },
+      { label: x.krw.label, change: k },
+    ],
   };
 }
+
+type AtPoint = Point & { kg: number };
+
+function atSeries(input: DashboardInput, item: string, origin: string): AtPoint[] {
+  const complete = new Set(input.atDays.filter((d) => d.complete).map((d) => d.trade_date));
+  return input.atDaily
+    .filter((r) => r.item_group === item && r.origin_group === origin && r.trade_date <= input.date && Number(r.volume_kg) > 0 && complete.has(r.trade_date))
+    .map((r) => ({ date: r.trade_date, kg: Number(r.volume_kg), value: Number(r.value_krw) / Number(r.volume_kg) }))
+    .sort(byDate);
+}
+
+/** The last day whose trades were all collected. A day the markets were closed is collected too, with nothing in it. */
+function buildAt(input: DashboardInput, days: number): AtView {
+  const { date } = input;
+  const complete = new Set(input.atDays.filter((d) => d.complete).map((d) => d.trade_date));
+  const shown = [...new Set(input.atDaily.map((r) => r.trade_date))].filter((d) => d <= date && complete.has(d)).sort().at(-1) ?? null;
+  if (!shown) return { date: null, asOf: null, rows: [], small: [], absent: [] };
+
+  const since = addDays(date, -45);
+  const combos = new Map(AT_CORE_ROWS.map((c) => [`${c.item}|${c.origin}`, c]));
+  for (const r of input.atDaily) {
+    if (r.trade_date >= since && r.trade_date <= date) combos.set(`${r.item_group}|${r.origin_group}`, { item: r.item_group, origin: r.origin_group });
+  }
+  const rows: AtRow[] = [];
+  const absent: string[] = [];
+  for (const { item, origin } of combos.values()) {
+    const pts = atSeries(input, item, origin);
+    const cur = pts.find((p) => p.date === shown);
+    if (cur) rows.push({ item, origin, kg: cur.kg, avg: round(cur.value), change: moved(cur.value, baseline(pts, shown, days)?.value) });
+    else absent.push(`${item} ${origin}`);
+  }
+  rows.sort((a, b) => b.kg - a.kg);
+  return {
+    date: shown,
+    asOf: shown === date ? null : { text: `${md(shown)} 값`, late: !complete.has(date) },
+    rows: rows.filter((r) => r.kg >= SMALL_KG),
+    small: rows.filter((r) => r.kg < SMALL_KG),
+    absent: absent.sort((a, b) => a.localeCompare(b, "ko")),
+  };
+}
+
+function kamisSeries(input: DashboardInput, item: string, variety: string, kind: "wholesale" | "retail"): Point[] {
+  return input.kamis
+    .filter((r) => r.item_code === item && r.row_variety === variety && r.kind === kind && r.krw_per_kg != null && r.survey_date <= input.date)
+    .map((r) => ({ date: r.survey_date, value: Number(r.krw_per_kg) }))
+    .sort(byDate);
+}
+
+function buildKamis(input: DashboardInput, days: number): KamisView {
+  const { date } = input;
+  const recent = input.kamis.filter((r) => r.survey_date <= date && r.survey_date >= addDays(date, -45));
+  const shown = recent.reduce<string | null>((m, r) => (!m || r.survey_date > m ? r.survey_date : m), null);
+  if (!shown) return { date: null, asOf: null, rows: [] };
+
+  const keys = new Map(recent.map((r) => [`${r.item_code}|${r.row_variety}`, { item: r.item_code, variety: r.row_variety }]));
+  const cell = (item: string, variety: string, kind: "wholesale" | "retail"): KamisCell | null => {
+    const pts = kamisSeries(input, item, variety, kind);
+    const cur = pts.at(-1);
+    if (!cur || cur.date < addDays(shown, -QUOTE_DAYS)) return null;
+    return { krwPerKg: round(cur.value), change: moved(cur.value, baseline(pts, cur.date, days)?.value), asOf: asOf(cur.date, shown, shown) };
+  };
+  const rows = [...keys.values()]
+    // 258 깐마늘 first, then 244 피마늘 by variety
+    .sort((a, b) => b.item.localeCompare(a.item) || a.variety.localeCompare(b.variety, "ko"))
+    .map(({ item, variety }) => ({
+      name: item === "258" ? "깐마늘" : "피마늘",
+      variety: item === "258" ? "국산" : variety.replace(/^(.+)\((.+)\)$/, "$1 $2종"),
+      wholesale: cell(item, variety, "wholesale"),
+      retail: cell(item, variety, "retail"),
+    }));
+  return { date: shown, asOf: asOf(shown, date, lastWeekday(date)), rows };
+}
+
+// ───────────── customs ─────────────
+
+/** "깐마늘 (신선·냉장)" → the name and what it covers. */
+const HS_NAME = new Map(
+  HS_CODES.map((h) => {
+    const [, item, note] = h.name.match(/^(.+?)(?: \((.+)\))?$/)!;
+    return [h.code, { item, itemNote: note ?? null }];
+  }),
+);
+
+const sum = <T,>(rows: T[], of: (r: T) => number) => rows.reduce((s, r) => s + of(r), 0);
+const kgOf = (r: { weight_kg: number }) => Number(r.weight_kg);
+const usdOf = (r: { value_usd: number }) => Number(r.value_usd);
 
 function usdMonthly(input: DashboardInput, ym: string): number | null {
   const r = input.fxMonthly.find((m) => m.currency === "USD" && m.ym === ym);
   return r ? Number(r.krw) : null;
 }
 
-function buildImports(input: DashboardInput, ym: string | null) {
-  if (!ym) return { countries: [], country: "all", rows: [], total: null, frozenCost: null };
-  const lastYear = addMonths(ym, -12);
-  const cur = input.imports.filter((r) => r.ym === ym && Number(r.weight_kg) > 0);
+/** The same month a year before, when its figures are on record. */
+function lastYearOf(input: DashboardInput, ym: string): string | null {
+  const prev = addMonths(ym, -12);
+  return input.customsMonths.some((m) => m.ym === prev && m.confirmed) ? prev : null;
+}
+
+/** One item from China in a month: 달러/kg, that month's 원/달러 and 원/kg. */
+function chinaUnitPrice(input: DashboardInput, ym: string | null, hs: string) {
+  const rows = ym ? input.imports.filter((r) => r.ym === ym && r.country_code === "CN" && r.hs_code === hs) : [];
+  const kg = sum(rows, kgOf);
+  const rate = ym ? usdMonthly(input, ym) : null;
+  if (kg <= 0 || rate == null) return null;
+  const usd = sum(rows, usdOf) / kg;
+  return { usd, rate, krw: usd * rate };
+}
+
+function buildImports(input: DashboardInput, ym: string | null): Omit<DashboardView["imports"], "selected" | "options"> {
+  if (!ym) return NO_IMPORTS;
+  const lastYear = lastYearOf(input, ym);
+  const cur = input.imports.filter((r) => r.ym === ym && kgOf(r) > 0);
   const prev = input.imports.filter((r) => r.ym === lastYear);
-  const byCountry = new Map<string, { name: string; weight: number }>();
+  const byCountry = new Map<string, { code: string; name: string; kg: number }>();
   for (const r of cur) {
-    const c = byCountry.get(r.country_code) ?? { name: r.country_name, weight: 0 };
-    c.weight += Number(r.weight_kg);
+    const c = byCountry.get(r.country_code) ?? { code: r.country_code, name: r.country_name, kg: 0 };
+    c.kg += kgOf(r);
     byCountry.set(r.country_code, c);
   }
-  const countries = [...byCountry.entries()].sort((a, b) => b[1].weight - a[1].weight).map(([code, c]) => ({ code, name: c.name }));
+  const countries = [...byCountry.values()].sort((a, b) => b.kg - a.kg).map(({ code, name }) => ({ code, name }));
   const country = input.country && byCountry.has(input.country) ? input.country : "all";
-  const usd = usdMonthly(input, ym);
+  const rate = usdMonthly(input, ym);
+
+  const row = (now: CustomsRow[], before: CustomsRow[], label: Pick<ImportRow, "country" | "countryName" | "hsCode" | "item" | "itemNote">): ImportRow => {
+    const kg = sum(now, kgOf);
+    const usd = sum(now, usdOf);
+    const pkg = sum(before, kgOf);
+    const usdPerKg = kg > 0 ? usd / kg : null;
+    return {
+      ...label,
+      kg,
+      kusd: usd / 1000,
+      usdPerKg,
+      krwPerKg: usdPerKg != null && rate != null ? round(usdPerKg * rate) : null,
+      yoy: !lastYear ? "unknown" : (moved(kg, pkg) ?? "none"),
+    };
+  };
   const picked = cur.filter((r) => country === "all" || r.country_code === country);
-  const order = new Map(countries.map((c, i) => [c.code, i]));
   const rows = picked
-    .sort((a, b) => order.get(a.country_code)! - order.get(b.country_code)! || Number(b.weight_kg) - Number(a.weight_kg))
+    .sort((a, b) => kgOf(b) - kgOf(a))
     .map((r) =>
-      importRow(
+      row(
         [r],
         prev.filter((p) => p.country_code === r.country_code && p.hs_code === r.hs_code),
-        usd,
-        { country: r.country_code, countryName: r.country_name, hsCode: r.hs_code, item: HS_NAME[r.hs_code] ?? r.hs_code },
+        { country: r.country_code, countryName: r.country_name, hsCode: r.hs_code, ...(HS_NAME.get(r.hs_code) ?? { item: r.hs_code, itemNote: null }) },
       ),
     );
   const total =
     rows.length > 1
-      ? importRow(picked, prev.filter((p) => country === "all" || p.country_code === country), usd, { country: "", countryName: "합계", hsCode: "", item: "" })
+      ? row(
+          picked,
+          prev.filter((p) => country === "all" || p.country_code === country),
+          { country: "", countryName: "", hsCode: "", item: "합계", itemNote: null },
+        )
       : null;
-  const frozenCost = country === "all" || country === "CN" ? buildFrozenCost(cur, input.frozenTrades, ym, usd) : null;
-  return { countries, country, rows, total, frozenCost };
-}
-
-function buildFrozenCost(cur: CustomsRow[], trades: FrozenTradeRow[], ym: string, usdKrw: number | null): FrozenCost | null {
-  const frozen = cur.find((r) => r.country_code === "CN" && r.hs_code === HS_FROZEN);
-  if (!frozen || usdKrw == null) return null;
-  const lots = trades.filter((t) => monthOf(t.trade_date) === ym && t.unit_name?.toLowerCase() === "kg" && Number(t.total_qty) > 0);
-  const kg = lots.reduce((s, t) => s + Number(t.total_qty), 0);
-  const krw = lots.reduce((s, t) => s + Number(t.total_price), 0);
+  const ofChina = country === "all" || country === "CN";
   return {
-    month: `${Number(ym.slice(5, 7))}월`,
-    krwPerKg: round((Number(frozen.value_usd) / Number(frozen.weight_kg)) * usdKrw * (1 + FROZEN_DUTY_CN)),
-    wholesale: kg > 0 ? { krwPerKg: round(krw / kg), tons: Math.round(kg / 100) / 10 } : null,
+    countries,
+    country,
+    rows: rows.filter((r) => r.kg >= SMALL_KG),
+    small: rows.filter((r) => r.kg < SMALL_KG),
+    total,
+    frozenCost: ofChina ? buildFrozenCost(input, ym) : null,
+    frozenWhy: ofChina ? buildFrozenWhy(input, ym, lastYear) : null,
   };
 }
 
-function buildKpis(
-  input: DashboardInput,
-  ctx: {
-    china: ChinaRegion[];
-    at: AtRow[];
-    kamis: KamisRow[];
-    months: ReturnType<typeof importMonths>;
-    cny: { date: string; krw: number } | null;
-    usd: { date: string; krw: number } | null;
-    fxLate: boolean;
-    days: number;
-  },
-): Kpi[] {
+function buildFrozenCost(input: DashboardInput, ym: string): FrozenCost | null {
+  const frozen = chinaUnitPrice(input, ym, HS_FROZEN);
+  if (!frozen) return null;
+  const lots = input.frozenTrades.filter((t) => monthOf(t.trade_date) === ym && t.unit_name?.toLowerCase() === "kg" && Number(t.total_qty) > 0);
+  const kg = sum(lots, (t) => Number(t.total_qty));
+  const price = round(frozen.krw);
+  const total = round(frozen.krw * (1 + FROZEN_DUTY_CN));
+  return {
+    month: monthName(ym),
+    price,
+    duty: total - price,
+    total,
+    wholesale: kg > 0 ? { krwPerKg: round(sum(lots, (t) => Number(t.total_price)) / kg), tons: kg / 1000 } : null,
+  };
+}
+
+function buildFrozenWhy(input: DashboardInput, ym: string, lastYear: string | null): Why | null {
+  const now = chinaUnitPrice(input, ym, HS_FROZEN);
+  const before = chinaUnitPrice(input, lastYear, HS_FROZEN);
+  if (!now || !before) return null;
+  const krw = moved(now.krw, before.krw);
+  const why = explain(`1년 전보다 왜 ${krw?.dir === "up" ? "비싸졌나" : krw?.dir === "down" ? "싸졌나" : "그대로인가"}`, {
+    price: { name: "달러 가격", label: "달러 가격", change: moved(now.usd, before.usd) },
+    rate: { label: "원/달러 환율", change: moved(now.rate, before.rate) },
+    krw: { name: "원화 가격은", label: "원화 수입 가격", change: krw },
+  });
+  if (!why) return null;
+  const [p, r] = why.parts.map((x) => x.change);
+  if (p.dir === "flat" || p.dir !== r.dir) return why;
+  const byPrice = Math.abs(now.usd / before.usd - 1) >= Math.abs(now.rate / before.rate - 1);
+  return { ...why, text: `${why.text} ${byPrice ? "달러 가격이" : "환율이"} ${p.dir === "up" ? "오른" : "내린"} 영향이 더 큽니다.` };
+}
+
+// ───────────── overview ─────────────
+
+function buildDailyKpis(input: DashboardInput, days: number, jinxiang: ChinaPoint[], at: AtView): Kpi[] {
   const { date } = input;
-  const asOfDay = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " · 새 자료 아직 없음" : ""}` : "자료 없음");
-
-  const jx = ctx.china.find((r) => r.key === "jinxiang")?.grades.ybhj;
-  const chinaKpi: Kpi =
-    jx && jx.kind === "price"
-      ? { label: "진샹 일반 혼급 (중국 산지)", value: jx.krwPerKg == null ? null : fmt(jx.krwPerKg), unit: "원/kg", sub: `${fmt(jx.low, 2)}–${fmt(jx.high, 2)}위안/근`, change: jx.change, asOf: asOfDay(jx.date, jx.late), late: jx.late }
-      : { label: "진샹 일반 혼급 (중국 산지)", value: null, unit: "원/kg", sub: "최근 30일 시세 없음", change: null, asOf: "자료 없음", late: true };
-
-  const shown = ctx.months.shown;
-  const monthAsOf = shown ? `${ymLabel(shown)}${ctx.months.late ? " · 새 자료 아직 없음" : ""}` : "자료 없음";
-  const peeled = (ym: string) => input.imports.filter((r) => r.ym === ym && r.country_code === "CN" && r.hs_code === HS_PEELED);
-  let peeledKpi: Kpi = { label: "중국산 깐마늘 수입 단가", value: null, unit: "원/kg", sub: "확정된 달이 없습니다", change: null, asOf: monthAsOf, late: ctx.months.late };
-  if (shown) {
-    const r = importRow(peeled(shown), peeled(addMonths(shown, -12)), usdMonthly(input, shown), { country: "CN", countryName: "중국", hsCode: HS_PEELED, item: "" });
-    const prevRows = peeled(addMonths(shown, -12));
-    const prevW = prevRows.reduce((s, x) => s + Number(x.weight_kg), 0);
-    const prevUsdPerKg = prevW > 0 ? prevRows.reduce((s, x) => s + Number(x.value_usd), 0) / prevW : null;
-    peeledKpi = {
-      ...peeledKpi,
-      value: r.krwPerKg == null ? null : fmt(r.krwPerKg),
-      sub: r.usdPerKg == null ? `${ymLabel(shown)} 수입 없음` : `${fmt(r.usdPerKg, 2)}달러/kg · ${fmt(r.tons, 1)}톤 · 전년 같은 달 대비`,
-      change: change(r.usdPerKg, prevUsdPerKg),
+  const weekday = lastWeekday(date);
+  const kpi = (
+    label: Pick<Kpi, "name" | "sub" | "section" | "unit">,
+    all: { date: string; value: number | null }[],
+    due: string,
+    digits = 0,
+  ): Kpi => {
+    const pts = all.filter((p): p is Point => p.value != null && p.date <= date);
+    const cur = latestOnOrBefore(pts, date);
+    if (!cur || cur.date < addDays(date, -WINDOW_DAYS)) return { ...label, value: null, change: null, asOf: null, spark: [] };
+    return {
+      ...label,
+      value: fmt(cur.value, digits),
+      change: moved(cur.value, baseline(pts, cur.date, days)?.value, { unit: "원", digits }),
+      asOf: asOf(cur.date, date, due),
+      spark: spark(pts, date),
     };
-  }
-
-  const kr = ctx.at.find((r) => r.item === "깐마늘" && r.origin === "국산");
-  const atKpi: Kpi =
-    kr && kr.kind === "trade"
-      ? { label: "국내 도매 깐마늘 · 국산", value: fmt(kr.avg), unit: "원/kg", sub: `거래량 ${fmt(kr.tons, 1)}톤`, change: kr.change, asOf: asOfDay(kr.date, kr.late), late: kr.late }
-      : { label: "국내 도매 깐마늘 · 국산", value: null, unit: "원/kg", sub: "이날 거래 없음", change: null, asOf: asOfDay(kr?.date ?? null, kr?.late ?? true), late: kr?.late ?? true };
-
-  const k = ctx.kamis.find((r) => r.name === "깐마늘 (국산)");
-  const retailSeries = input.kamis
-    .filter((r) => r.item_code === "258" && r.kind === "retail" && r.krw_per_kg != null && r.survey_date <= date)
-    .map((r) => ({ date: r.survey_date, v: Number(r.krw_per_kg) }))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  const retailPrev = k?.date ? baselineFor(retailSeries, k.date, ctx.days) : null;
-  const kamisKpi: Kpi = {
-    label: "국산 깐마늘 소매가 (KAMIS)",
-    value: k?.retail?.krwPerKg == null ? null : fmt(k.retail.krwPerKg),
-    unit: "원/kg",
-    sub: k?.retail ? "전국 소매 평균" : "이날 공시 없음",
-    change: k?.retail?.krwPerKg == null ? null : change(k.retail.krwPerKg, retailPrev?.v),
-    asOf: asOfDay(k?.date ?? null, k?.late ?? true),
-    late: k?.late ?? true,
   };
+  return [
+    kpi(
+      { name: "진샹 일반 혼급", sub: "중국 산지", section: "china", unit: "원/kg" },
+      jinxiang.map((p) => ({ date: p.date, value: p.krw })),
+      date,
+    ),
+    kpi({ name: "깐마늘 도매가", sub: "국산 · 도매시장", section: "domestic", unit: "원/kg" }, atSeries(input, "깐마늘", "국산"), at.asOf?.late ? date : (at.date ?? date)),
+    kpi({ name: "깐마늘 소매가", sub: "국산 · 소매 조사", section: "domestic", unit: "원/kg" }, kamisSeries(input, "258", "", "retail"), weekday),
+    kpi({ name: "원/위안 환율", sub: "1위안에", section: "china", unit: "원" }, cnyPoints(input.fx), weekday, 2),
+  ];
+}
 
-  let volumeKpi: Kpi = { label: "마늘 수입량 (모든 수출국)", value: null, unit: "톤", sub: "확정된 달이 없습니다", change: null, asOf: monthAsOf, late: ctx.months.late };
-  if (shown) {
-    const sum = (ym: string, f: "weight_kg" | "value_usd") => input.totals.filter((t) => t.ym === ym).reduce((s, t) => s + Number(t[f]), 0);
-    const w = sum(shown, "weight_kg");
-    const v = sum(shown, "value_usd");
-    const pw = sum(addMonths(shown, -12), "weight_kg");
-    volumeKpi = {
-      ...volumeKpi,
-      label: `${Number(shown.slice(5, 7))}월 마늘 수입량 (모든 수출국)`,
-      value: fmt(Math.round(w / 100) / 10, 1),
-      sub: w > 0 ? `평균 ${fmt(v / w, 2)}달러/kg · 전년 같은 달 대비` : "이달 수입 없음",
-      change: pw > 0 ? change(w, pw) : null,
+function buildMonthlyKpis(input: DashboardInput, months: ReturnType<typeof importMonths>): Kpi[] {
+  const { shown } = months;
+  const lastYear = shown ? lastYearOf(input, shown) : null;
+  const late: AsOf = shown && months.late ? { text: `${monthName(shown)} 값`, late: true } : null;
+  const unitPrice = (name: string, hs: string): Kpi => {
+    const now = chinaUnitPrice(input, shown, hs);
+    return {
+      name,
+      sub: "중국산",
+      section: "imports",
+      value: now ? fmt(now.krw) : null,
+      unit: "원/kg",
+      change: now ? moved(now.krw, chinaUnitPrice(input, lastYear, hs)?.krw, { unit: "원" }) : null,
+      asOf: late,
+      spark: [],
     };
-  }
-
-  const cnySeries = input.fx
-    .filter((r) => r.currency === "CNY")
-    .map((r) => ({ date: r.rate_date, v: Number(r.krw) }))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  const fxPrev = ctx.cny ? baselineFor(cnySeries, ctx.cny.date, ctx.days) : null;
-  const fxKpi: Kpi = {
-    label: "원/위안 환율",
-    value: ctx.cny ? fmt(ctx.cny.krw, 2) : null,
-    unit: "원",
-    sub: ctx.usd ? `원/달러 ${fmt(ctx.usd.krw, 1)}원` : "원/달러 자료 없음",
-    change: ctx.cny ? change(ctx.cny.krw, fxPrev?.v) : null,
-    asOf: asOfDay(ctx.cny?.date ?? null, ctx.fxLate),
-    late: ctx.fxLate,
   };
-
-  return [chinaKpi, peeledKpi, atKpi, kamisKpi, volumeKpi, fxKpi];
+  const tonsIn = (ym: string | null) => sum(input.totals.filter((t) => t.ym === ym), kgOf) / 1000;
+  const tons = tonsIn(shown);
+  return [
+    unitPrice("냉동 마늘 수입 가격", HS_FROZEN),
+    unitPrice("깐마늘 수입 가격", HS_PEELED),
+    {
+      name: "마늘 수입량",
+      sub: "모든 수출국",
+      section: "imports",
+      value: shown && tons > 0 ? fmt(tons) : null,
+      unit: "톤",
+      change: shown ? moved(tons, tonsIn(lastYear), { unit: "톤" }) : null,
+      asOf: late,
+      spark: [],
+    },
+  ];
 }
 
 /** `months`: the confirmed months up to the shown one; a month still being collected is not drawn. */
@@ -646,31 +852,21 @@ function buildCharts(input: DashboardInput, months: string[]): ChartSeries[] {
   const confirmed = new Set(months);
   const jinxiang = input.jinxiangHistory
     .filter((r) => r.price_date <= input.date)
-    .sort((a, b) => (a.price_date < b.price_date ? -1 : 1))
-    .flatMap((r) => {
-      const rate = rateOn(input.fx, "CNY", r.price_date);
-      return rate ? [{ date: r.price_date, value: round(((Number(r.low) + Number(r.high)) / 2) * JIN_PER_KG * rate.krw) }] : [];
+    .map((r) => ({ date: r.price_date, value: ((Number(r.low) + Number(r.high)) / 2) * JIN_PER_KG * (cnyOn(input.fx, r.price_date)?.value ?? NaN) }))
+    .filter((p) => !Number.isNaN(p.value))
+    .sort(byDate);
+  const monthly = (hs: string): Point[] =>
+    [...confirmed].sort().flatMap((ym) => {
+      const rows = input.chartImports.filter((r) => r.hs_code === hs && r.country_code === "CN" && r.ym === ym);
+      const kg = sum(rows, kgOf);
+      const usd = usdMonthly(input, ym);
+      return kg > 0 && usd != null ? [{ date: `${ym}-01`, value: (sum(rows, usdOf) / kg) * usd }] : [];
     });
-  const monthly = (hs: string) => {
-    const byMonth = new Map<string, { w: number; v: number }>();
-    for (const r of input.chartImports) {
-      if (r.hs_code !== hs || r.country_code !== "CN" || !confirmed.has(r.ym)) continue;
-      const m = byMonth.get(r.ym) ?? { w: 0, v: 0 };
-      m.w += Number(r.weight_kg);
-      m.v += Number(r.value_usd);
-      byMonth.set(r.ym, m);
-    }
-    return [...byMonth.entries()]
-      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-      .flatMap(([ym, m]) => {
-        const usd = usdMonthly(input, ym);
-        return m.w > 0 && usd != null ? [{ date: `${ym}-01`, value: round((m.v / m.w) * usd) }] : [];
-      });
-  };
+  const end = months[0] ? `${months[0]}-01` : input.date;
   return [
-    { title: "중국 진샹 일반 혼급", unit: "원/kg · 일별", monthly: false, points: jinxiang },
-    { title: "중국산 깐마늘 수입 단가", unit: "원/kg · 관세청 월별", monthly: true, points: monthly(HS_PEELED) },
-    { title: "중국산 냉동 마늘 수입 단가", unit: "원/kg · 관세청 월별", monthly: true, points: monthly(HS_FROZEN) },
+    { title: "중국 진샹 일반 혼급", short: "진샹", monthly: false, end: input.date, points: jinxiang },
+    { title: "중국산 냉동 마늘 수입 가격", short: "냉동 수입", monthly: true, end, points: monthly(HS_FROZEN) },
+    { title: "중국산 깐마늘 수입 가격", short: "깐마늘 수입", monthly: true, end, points: monthly(HS_PEELED) },
   ];
 }
 
@@ -685,42 +881,36 @@ function buildSupply(input: DashboardInput): SupplyView | null {
   const { current: r, previous } = currentSupply(input.supply, input.date, input.latest, input.today);
   if (!r) return null;
   const n = (v: number | null) => (v == null ? null : Number(v));
-  const cny = rateOn(input.fx, "CNY", input.date);
+  const cny = cnyOn(input.fx, input.date);
   const exportDiff = previous && n(previous.exports) != null && n(r.exports) != null ? n(r.exports)! - n(previous.exports)! : null;
   const price = [n(r.wholesale_price), n(r.wholesale_price_high)].filter((v): v is number => v != null);
-  const priceMonth = r.price_month ? `${Number(r.price_month.slice(5, 7))}월` : null;
+  const priceMonth = r.price_month ? monthName(r.price_month) : null;
   return {
     meetingYm: r.meeting,
     meeting: `${ymLabel(r.meeting)} 회의`,
-    publishedOn: ymd(r.published_on),
     forecast: r.forecast_year == null ? null : `${r.forecast_year}년 전망`,
-    origin: r.source === "auto" ? "원문에서 자동으로 읽음" : `${ymd(kstDay(r.updated_at))} 직접 입력`,
     cells: [
-      { label: "재배면적", value: n(r.planted_area) == null ? null : fmt(n(r.planted_area)!), unit: "만 무", sub: n(r.planted_area) == null ? null : `약 ${fmt(n(r.planted_area)! / 15, 1)}만 헥타르 (1무 ≈ 667㎡)` },
+      { label: "재배면적", value: n(r.planted_area) == null ? null : fmt(n(r.planted_area)!), unit: "만 무", sub: n(r.planted_area) == null ? null : `약 ${fmt(n(r.planted_area)! / 15, 1)}만 헥타르` },
       { label: "생산량", value: n(r.production) == null ? null : fmt(n(r.production)!), unit: "만 톤", sub: n(r.yield_per_mu) == null ? null : `1무당 ${fmt(n(r.yield_per_mu)!, 2)}톤 수확` },
       {
         label: "연말 재고",
         value: n(r.closing_stock) == null ? null : fmt(n(r.closing_stock)!),
         unit: "만 톤",
-        sub: n(r.opening_stock) == null ? null : "전년 대비",
-        change: change(n(r.closing_stock), n(r.opening_stock)),
+        sub: n(r.opening_stock) == null ? null : "작년보다",
+        change: moved(n(r.closing_stock), n(r.opening_stock)),
       },
       {
         label: "수출량",
         value: n(r.exports) == null ? null : fmt(n(r.exports)!),
         unit: "만 톤",
-        sub: exportDiff == null ? null : exportDiff === 0 ? "직전 발표와 같음" : `직전 발표보다 ${fmt(Math.abs(exportDiff))}만 톤 ${exportDiff > 0 ? "많음" : "적음"}`,
+        sub: exportDiff == null ? null : exportDiff === 0 ? "지난 발표와 같음" : `지난 발표보다 ${fmt(Math.abs(exportDiff))}만 톤 ${exportDiff > 0 ? "많음" : "적음"}`,
       },
       {
         label: `전국 도매 평균가${priceMonth ? ` (${priceMonth})` : ""}`,
         value: price.length ? price.map((v) => fmt(v, v % 1 ? 2 : 0)).join("–") : null,
         unit: "위안/kg",
-        sub: price.length && cny ? `약 ${price.map((v) => fmt(round(v * cny.krw))).join("–")}원/kg` : null,
+        sub: price.length && cny ? `약 ${price.map((v) => fmt(round(v * cny.value))).join("–")}원/kg` : null,
       },
     ],
   };
-}
-
-function kstDay(ts: string): string {
-  return new Date(new Date(ts).getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 }

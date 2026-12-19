@@ -1,145 +1,229 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableHeader } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { fmt } from "@/lib/dashboard/format";
-import type { ChartSeries } from "@/lib/dashboard/model";
+import { type Plot, type PlotPoint, axisTicks, dateLabels, plotOf } from "@/lib/dashboard/chart";
+import { fmt, md, ymLabel } from "@/lib/dashboard/format";
+import { type ChartSeries, moved } from "@/lib/dashboard/model";
+import { cn } from "@/lib/utils";
 
-import { SectionHead } from "./marks";
+import { Cell, Head, Row } from "./data-table";
+import { ChangeText, Chevron, SectionHead } from "./marks";
+import { Section } from "./section-nav";
 
 const PERIODS = [
-  { key: "90", label: "3개월", days: 90 },
-  { key: "365", label: "1년", days: 365 },
-  { key: "1095", label: "3년", days: 1095 },
+  { key: "90", label: "3개월" },
+  { key: "365", label: "1년" },
+  { key: "1095", label: "3년" },
 ] as const;
 
-const DAY = 86_400_000;
-const t = (d: string) => Date.parse(`${d}T00:00:00Z`);
+const H = 216;
+const PAD = { left: 54, right: 10, top: 12, bottom: 28 };
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [width, setWidth] = useState(300);
+  const [width, setWidth] = useState(320);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(200, Math.round(e.contentRect.width))));
+    const ro = new ResizeObserver(([e]) => e.contentRect.width > 0 && setWidth(Math.round(e.contentRect.width)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   return [ref, width] as const;
 }
 
-function xLabels(start: number, end: number, days: number) {
-  const labels: { at: number; text: string }[] = [];
-  const s = new Date(start);
-  // first day of each month (3 months), quarter (1 year) or year (3 years) inside the range
-  const step = days <= 90 ? 1 : days <= 365 ? 3 : 12;
-  let y = s.getUTCFullYear();
-  let m = s.getUTCMonth() + 1;
-  while (true) {
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-    const at = Date.UTC(y, m - 1, 1);
-    if (at > end) break;
-    if ((m - 1) % step !== 0) continue;
-    labels.push({ at, text: days > 365 ? `${y}` : m === 1 || labels.length === 0 ? `${y}.${m}` : `${m}월` });
-  }
-  return labels;
+const dateName = (series: ChartSeries, date: string) => (series.monthly ? ymLabel(date) : md(date));
+
+/** The picked point in numbers: value, the same time last year, and the change between them. */
+function Readout({ series, point }: { series: ChartSeries; point: PlotPoint }) {
+  return (
+    <div className="min-h-[3.75rem] tabular-nums">
+      <p className="flex flex-wrap items-baseline gap-x-2.5">
+        <b className="text-xl font-bold">{fmt(point.value)}원</b>
+        {point.lastYear != null ? <span className="text-sm text-muted-foreground">1년 전 {fmt(point.lastYear)}원</span> : null}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {dateName(series, point.date)} · 1kg · <ChangeText change={moved(point.value, point.lastYear)} none="1년 전 자료 없음" />
+      </p>
+    </div>
+  );
 }
 
-function Chart({ series, end, days }: { series: ChartSeries; end: string; days: number }) {
+function Lines({ series, plot, picked, onPick }: { series: ChartSeries; plot: Plot; picked: number | null; onPick: (i: number | null) => void }) {
   const [ref, W] = useWidth<HTMLDivElement>();
-  const H = 170;
-  const L = 52;
-  const R = 6;
-  const T = 6;
-  const B = 22;
-  const endT = t(end);
-  const startT = endT - days * DAY;
-  const cur = series.points.filter((p) => t(p.date) >= startT && t(p.date) <= endT);
-  // last year's same period, moved forward a year so it lines up
-  const prev = series.points
-    .filter((p) => t(p.date) >= startT - 365 * DAY && t(p.date) <= endT - 365 * DAY)
-    .map((p) => ({ ...p, at: t(p.date) + 365 * DAY }));
-  const last = cur.at(-1);
-
-  const all = [...cur.map((p) => p.value), ...prev.map((p) => p.value)];
-  const min = Math.min(...all) * 0.98;
-  const max = Math.max(...all) * 1.02;
-  const x = (at: number) => L + ((at - startT) / (endT - startT)) * (W - L - R);
-  const y = (v: number) => T + (1 - (v - min) / (max - min || 1)) * (H - T - B);
-  const path = (pts: { at: number; value: number }[]) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join("");
-
+  const { points, previous, from, to } = plot;
+  const values = [...points, ...previous].map((p) => p.value);
+  const ticks = axisTicks(Math.min(...values), Math.max(...values));
+  const x = (at: number) => PAD.left + ((Math.max(at, from) - from) / (to - from || 1)) * (W - PAD.left - PAD.right);
+  const y = (v: number) => PAD.top + (1 - (v - ticks[0]) / (ticks.at(-1)! - ticks[0])) * (H - PAD.top - PAD.bottom);
+  const path = (ps: { at: number; value: number }[]) => ps.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p.value).toFixed(1)}`).join("");
+  const index = picked ?? points.length - 1;
+  const p = points[index];
+  const pick = (i: number) => onPick(Math.max(0, Math.min(points.length - 1, i)));
+  const pointAt = (e: React.PointerEvent<SVGSVGElement>) => {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+    let best = 0;
+    points.forEach((q, i) => {
+      if (Math.abs(x(q.at) - px) < Math.abs(x(points[best].at) - px)) best = i;
+    });
+    pick(best);
+  };
+  const keys: Record<string, () => void> = {
+    ArrowLeft: () => pick(index - 1),
+    ArrowDown: () => pick(index - 1),
+    ArrowRight: () => pick(index + 1),
+    ArrowUp: () => pick(index + 1),
+    Home: () => pick(0),
+    End: () => pick(points.length - 1),
+    Escape: () => onPick(null),
+  };
   return (
-    <Card size="sm" className="gap-0 px-3.5 pt-3.5 pb-2.5">
-      <h3 className="text-base font-semibold">{series.title}</h3>
-      <div className="mt-0.5 mb-2 flex justify-between gap-2 text-sm text-muted-foreground">
-        <span>{series.unit}</span>
-        {last ? <b className="font-semibold text-foreground tabular-nums">{fmt(last.value)}</b> : null}
-      </div>
-      <div ref={ref}>
-        {cur.length ? (
-          <svg width={W} height={H} role="img" aria-label={`${series.title} 추이`} className="block">
-            {[min, (min + max) / 2, max].map((v) => (
-              <g key={v}>
-                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="stroke-border" />
-                <text x={L - 4} y={y(v) + 3} textAnchor="end" className="fill-muted-foreground text-[13px] tabular-nums">
-                  {fmt(v)}
-                </text>
-              </g>
-            ))}
-            {xLabels(startT, endT, days).map((l) => (
-              <text key={l.at} x={x(l.at)} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-[13px]">
-                {l.text}
-              </text>
-            ))}
-            {prev.length > 1 ? <path d={path(prev)} fill="none" className="stroke-chart-2" strokeWidth={1.25} strokeDasharray="4 3" /> : null}
-            {cur.length > 1 ? <path d={path(cur.map((p) => ({ ...p, at: t(p.date) })))} fill="none" className="stroke-foreground" strokeWidth={1.75} /> : null}
-            {last ? <circle r={3} cx={x(t(last.date))} cy={y(last.value)} className="fill-foreground" /> : null}
-          </svg>
-        ) : (
-          <div className="flex h-[170px] items-center justify-center text-sm text-muted-foreground">이 기간의 기록이 없습니다</div>
-        )}
-      </div>
-      <div className="mt-1.5 flex gap-3 text-sm text-muted-foreground">
-        <span className="inline-flex items-center gap-1">
-          <i aria-hidden className="inline-block w-3.5 border-t-2 border-foreground" />
-          최근
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <i aria-hidden className="inline-block w-3.5 border-t-2 border-dashed border-chart-2" />1년 전
-        </span>
-      </div>
+    <div ref={ref}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        height={H}
+        className="block w-full cursor-crosshair touch-pan-y rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+        role="slider"
+        tabIndex={0}
+        aria-label={`${series.title} 추이. 왼쪽, 오른쪽 화살표로 값을 볼 수 있습니다`}
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={index}
+        aria-valuetext={`${dateName(series, p.date)} ${fmt(p.value)}원${p.lastYear != null ? `, 1년 전 ${fmt(p.lastYear)}원` : ""}`}
+        onPointerMove={pointAt}
+        onPointerDown={pointAt}
+        // a finger lifts as soon as it taps, so only a mouse leaving clears the choice
+        onPointerLeave={(e) => e.pointerType === "mouse" && onPick(null)}
+        onBlur={() => onPick(null)}
+        onKeyDown={(e) => {
+          if (!keys[e.key]) return;
+          e.preventDefault();
+          keys[e.key]();
+        }}
+      >
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} className="stroke-border" />
+            <text x={PAD.left - 8} y={y(v) + 5} textAnchor="end" className="fill-muted-foreground text-sm tabular-nums">
+              {fmt(v)}
+            </text>
+          </g>
+        ))}
+        {dateLabels(plot, series.monthly, W < 440).map((l) => {
+          const px = x(l.at);
+          const anchor = px < PAD.left + 24 ? "start" : px > W - PAD.right - 24 ? "end" : "middle";
+          return (
+            <text key={l.at} x={anchor === "start" ? PAD.left : anchor === "end" ? W - PAD.right : px} y={H - 6} textAnchor={anchor} className="fill-muted-foreground text-sm">
+              {l.text}
+            </text>
+          );
+        })}
+        {previous.length ? <path d={path(previous)} fill="none" className="stroke-line-prev" strokeWidth={2} strokeDasharray="5 5" strokeLinejoin="round" /> : null}
+        <path d={path(points)} fill="none" className="stroke-line-now" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+        {picked != null ? <line x1={x(p.at)} x2={x(p.at)} y1={PAD.top} y2={H - PAD.bottom} className="stroke-muted-foreground" /> : null}
+        {picked != null && previous.length && p.lastYear != null ? <circle r={4.5} cx={x(p.at)} cy={y(p.lastYear)} className="fill-line-prev stroke-card" strokeWidth={2} /> : null}
+        <circle r={5.5} cx={x(p.at)} cy={y(p.value)} className="fill-line-now stroke-card" strokeWidth={2} />
+      </svg>
+    </div>
+  );
+}
+
+function Chart({ series, days, className }: { series: ChartSeries; days: number; className?: string }) {
+  const plot = useMemo(() => plotOf(series, days), [series, days]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const index = plot && picked != null && picked < plot.points.length ? picked : null;
+  return (
+    <Card className={cn("min-w-0 gap-0 pt-3.5 pr-3 pb-2.5 pl-4 text-base", className)}>
+      <h3 className="font-bold">{series.title}</h3>
+      {plot ? (
+        <>
+          <Readout series={series} point={plot.points[index ?? plot.points.length - 1]} />
+          <Lines series={series} plot={plot} picked={index} onPick={setPicked} />
+          <p className="mt-2 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+            <span>
+              <i aria-hidden className="mr-1.5 inline-block w-5.5 border-t-3 border-line-now align-middle" />
+              최근
+            </span>
+            {plot.previous.length ? (
+              <span>
+                <i aria-hidden className="mr-1.5 inline-block w-5.5 border-t-3 border-dashed border-line-prev align-middle" />
+                1년 전 같은 때
+              </span>
+            ) : null}
+            {plot.startsAt ? <span>{dateName(series, plot.startsAt)}부터 모은 기록입니다</span> : null}
+          </p>
+          <Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="mt-auto justify-start self-start px-0 font-semibold hover:bg-transparent aria-expanded:bg-transparent">
+            숫자로 보기
+            <Chevron />
+          </Button>
+          <div id={id} hidden={!open} role="region" tabIndex={0} aria-label={`${series.title} 숫자`} className="mb-1.5 max-h-65 overflow-y-auto rounded-lg border outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+            <Table>
+              <TableHeader>
+                <Row>
+                  <Head>{series.monthly ? "월" : "날짜"}</Head>
+                  <Head>원/kg</Head>
+                  <Head>1년 전</Head>
+                </Row>
+              </TableHeader>
+              <TableBody className="tabular-nums">
+                {open
+                  ? [...plot.points].reverse().map((p) => (
+                      <Row key={p.date}>
+                        <Cell>{dateName(series, p.date)}</Cell>
+                        <Cell>{fmt(p.value)}</Cell>
+                        <Cell>{p.lastYear == null ? "자료 없음" : fmt(p.lastYear)}</Cell>
+                      </Row>
+                    ))
+                  : null}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      ) : (
+        <p className="py-10 text-center text-sm text-muted-foreground">이 기간의 기록이 없습니다.</p>
+      )}
     </Card>
   );
 }
 
-export function TrendCharts({ charts, end }: { charts: ChartSeries[]; end: string }) {
+export function TrendCharts({ charts }: { charts: ChartSeries[] }) {
   const [period, setPeriod] = useState<string>("365");
-  const days = PERIODS.find((p) => p.key === period)!.days;
+  const [shown, setShown] = useState(charts[0]?.short);
   return (
-    <section className="mb-7">
-      <SectionHead title="가격 추이" description="점선은 1년 전 같은 기간입니다">
+    <Section id="trend">
+      <SectionHead title="가격 추이" description="그래프를 손가락이나 마우스로 짚으면 그때의 값이 나옵니다.">
         <Tabs value={period} onValueChange={(v) => setPeriod(String(v))}>
           <TabsList aria-label="기간">
             {PERIODS.map((p) => (
-              <TabsTrigger key={p.key} value={p.key}>
+              <TabsTrigger key={p.key} value={p.key} className="px-4 data-active:font-bold">
                 {p.label}
               </TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
       </SectionHead>
-      <div className="grid grid-cols-1 gap-3 min-[761px]:grid-cols-3">
+      {/* a phone shows one chart at a time */}
+      <Tabs value={shown} onValueChange={(v) => setShown(String(v))} className="mb-3 sm:hidden">
+        <TabsList aria-label="그래프 고르기" className="w-full">
+          {charts.map((c) => (
+            <TabsTrigger key={c.short} value={c.short} className="px-1.5 data-active:font-bold">
+              {c.short}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <div className="grid gap-3 pc:grid-cols-3">
         {charts.map((c) => (
-          <Chart key={c.title} series={c} end={end} days={days} />
+          <Chart key={c.title} series={c} days={Number(period)} className={c.short === shown ? undefined : "max-sm:hidden"} />
         ))}
       </div>
-    </section>
+    </Section>
   );
 }

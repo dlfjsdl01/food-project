@@ -93,9 +93,8 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
   const chartFromMonth = monthOf(chartFrom);
   const inWindows = async <T>(make: (from: string, to: string) => Query<T>) => (await Promise.all(wins.map(([f, t]) => all(() => make(f, t))))).flat();
 
-  const [fxCny, fxUsd, fxMonthly, china, chinaArticles, jinxiangHistory, atDaily, atDays, kamis, customsMonths, chartImports, supply, supplyNotices, insights] = await Promise.all([
+  const [fx, fxMonthly, china, chinaArticles, jinxiangHistory, atDaily, atDays, kamis, customsMonths, chartImports, supply, supplyNotices, insights] = await Promise.all([
     all<FxRow>(() => db.from("fx_rates").select("rate_date,currency,krw").eq("currency", "CNY").gte("rate_date", chartFrom).lte("rate_date", date).order("rate_date")),
-    inWindows<FxRow>((f, t) => db.from("fx_rates").select("rate_date,currency,krw").eq("currency", "USD").gte("rate_date", f).lte("rate_date", t).order("rate_date")),
     all<FxMonthRow>(() => db.from("fx_monthly").select("ym,currency,krw").eq("currency", "USD").gte("ym", chartFromMonth).order("ym")),
     inWindows<GradePriceRow>((f, t) =>
       db.from("china_grade_prices").select("price_date,region,grade,low,high").gte("price_date", f).lte("price_date", t).order("price_date").order("region").order("grade"),
@@ -192,7 +191,7 @@ export async function loadDashboard(db: SupabaseClient, params: { date?: string;
 
   return {
     ...base,
-    fx: [...fxCny, ...fxUsd],
+    fx,
     fxMonthly,
     china,
     chinaArticles,

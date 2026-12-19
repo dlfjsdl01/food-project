@@ -1,47 +1,55 @@
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import type { InsightView } from "@/lib/dashboard/model";
+"use client";
 
-/** What changed and what it means, before any table. Absent when no text was made for the day. */
+import { useId, useState } from "react";
+
+import { Card } from "@/components/ui/card";
+import type { InsightView } from "@/lib/dashboard/model";
+import { cn } from "@/lib/utils";
+
+import { FoldButton } from "./marks";
+
+/**
+ * What changed and what it means. A phone shows the conclusion and opens the
+ * rest on request; a PC has room for all of it. Absent when no text was made for the day.
+ */
 export function InsightCard({ insight }: { insight: InsightView | null }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   if (!insight) return null;
-  const explained = insight.points.some((p) => p.meaning);
   return (
-    <section aria-labelledby="insight-title" className="mb-5">
-      <Card size="sm">
-        <CardHeader>
-          <h2 id="insight-title" className="text-sm font-medium text-muted-foreground">
-            시세 풀이
-          </h2>
-          <CardTitle className="text-xl leading-snug font-semibold text-balance break-keep">{insight.headline}</CardTitle>
-        </CardHeader>
-        {insight.points.length ? (
-          <CardContent>
-            <ul className={explained ? "grid gap-4 min-[761px]:grid-cols-2" : "grid gap-1.5"}>
-              {insight.points.map((p) => (
-                <li key={p.change} className="text-base leading-relaxed break-keep">
-                  {p.meaning ? (
-                    <dl className="grid gap-2">
-                      <div>
-                        <dt className="text-sm font-medium text-muted-foreground">무엇이 바뀌었나</dt>
-                        <dd>{p.change}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-muted-foreground">무슨 뜻인가</dt>
-                        <dd>{p.meaning}</dd>
-                      </div>
-                    </dl>
-                  ) : (
-                    p.change
-                  )}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        ) : null}
-        <CardFooter className="text-sm text-muted-foreground">
-          {insight.byAi ? "AI가 정리한 글입니다 · " : null}
-          {insight.asOf}
-        </CardFooter>
+    <section aria-labelledby={`${id}-title`}>
+      <Card className="gap-0 bg-[color-mix(in_oklab,var(--line-now)_6%,var(--card))] pt-3.5 pb-1 text-base ring-line-now/20 pc:px-1 pc:pt-4.5 pc:pb-4">
+        <h2 id={`${id}-title`} className="px-4 text-sm font-semibold text-line-now">
+          시세 풀이
+        </h2>
+        <p className="mt-0.5 px-4 text-lg font-bold tracking-tight text-pretty pc:text-xl">{insight.headline}</p>
+        <div id={`${id}-more`} className={cn("gap-3.5 px-4 pt-3 pb-1 pc:grid", open ? "grid" : "hidden")}>
+          {insight.points.map((p) => (
+            <div key={p.change}>
+              {p.meaning ? (
+                <dl className="grid gap-1.5">
+                  <div>
+                    <dt className="text-sm font-semibold text-muted-foreground">무엇이 바뀌었나</dt>
+                    <dd>{p.change}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm font-semibold text-muted-foreground">무슨 뜻인가</dt>
+                    <dd>{p.meaning}</dd>
+                  </div>
+                </dl>
+              ) : (
+                <p>{p.change}</p>
+              )}
+            </div>
+          ))}
+          <p className="text-sm text-muted-foreground">
+            {insight.byAi ? "AI가 정리한 글입니다 · " : null}
+            {insight.asOf}
+          </p>
+        </div>
+        <FoldButton open={open} onToggle={() => setOpen(!open)} controls={`${id}-more`} className="h-11 pc:hidden">
+          {open ? "접기" : "자세히 읽기"}
+        </FoldButton>
       </Card>
     </section>
   );
