@@ -43,3 +43,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 배포, 환경 변수, Cron Jobs 등 Vercel 작업을 시작할 때 설치된 `deploy-to-vercel` 스킬을 따르고, 공식 색인 `https://vercel.com/llms.txt`와 필요한 문서 페이지의 Markdown 판(`.md`)을 그때그때 받아 읽는다. 저장소에 복사본을 두지 않는다.
 - 문서 내용은 이 프로젝트의 Next.js 버전과 Vercel CLI 버전에 맞는지 확인한 뒤 적용한다.
 <!-- END:stack-context vercel -->
+
+# Cloudflare Workers AI 최신 문서
+
+- 질문에 답하는 AI(Cloudflare Workers AI)를 다룰 때 공식 색인 `https://developers.cloudflare.com/workers-ai/llms.txt`와 필요한 문서 페이지의 Markdown 판(`index.md`)을 그때그때 받아 읽는다. 저장소에 복사본을 두지 않는다.
+- 이 앱은 Vercel에서 돌고 Workers AI를 REST API로만 부른다. Workers나 바인딩을 전제로 한 안내는 그대로 쓰지 않는다.
