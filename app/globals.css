@@ -21,6 +21,26 @@
   --color-sidebar: var(--sidebar);
   --color-price-up: var(--price-up);
   --color-price-down: var(--price-down);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-border: var(--warning-border);
+  --color-line-now: var(--line-now);
+  --color-line-prev: var(--line-prev);
+  /* Readers are 50-70 years old: body 17px, notes 15px (docs/decisions/ui-composition.md) */
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.5625rem;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 1.25;
+  /* From here the morning screen has its side column, and the jump bar moves from the bottom to the top */
+  --breakpoint-pc: 60rem;
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -77,6 +97,13 @@
   /* Korean price convention: rises in red, falls in blue */
   --price-up: oklch(0.577 0.245 27.325);
   --price-down: oklch(0.546 0.245 262.881);
+  /* Data not in yet: never the price red */
+  --warning: oklch(0.49 0.11 60);
+  --warning-surface: oklch(0.975 0.03 85);
+  --warning-border: oklch(0.86 0.08 80);
+  /* The line that carries the data, and last year's */
+  --line-now: var(--primary);
+  --line-prev: oklch(0.62 0.01 322);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0.008 326);
   --sidebar-primary: oklch(0.596 0.145 163.225);
@@ -115,6 +142,11 @@
   --chart-5: oklch(0.444 0.177 26.899);
   --price-up: oklch(0.704 0.191 22.216);
   --price-down: oklch(0.707 0.165 254.624);
+  --warning: oklch(0.82 0.12 80);
+  --warning-surface: oklch(0.27 0.04 70);
+  --warning-border: oklch(0.42 0.07 70);
+  --line-now: oklch(0.696 0.17 162.48);
+  --line-prev: oklch(0.6 0.01 322);
   --sidebar: oklch(0.212 0.019 322.12);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.696 0.17 162.48);
