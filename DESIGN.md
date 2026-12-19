@@ -54,6 +54,8 @@ Source: `components/ui/`. Update this section when it changes.
 - Price direction shown by color alone → [ui-composition](docs/decisions/ui-composition.md)
 - A change computed in another currency than the value beside it → [ui-composition](docs/decisions/ui-composition.md)
 - Red or blue for anything but a value going up or down → [ui-composition](docs/decisions/ui-composition.md)
+- A floating chat button over the page → [ui-composition](docs/decisions/ui-composition.md)
+- An explanation that appears only on hover → [ui-composition](docs/decisions/ui-composition.md)
 - Raw colors instead of semantic tokens → [ui-composition](docs/decisions/ui-composition.md)
 - Hand-built markup for UI that a shadcn component already provides → [ui-composition](docs/decisions/ui-composition.md)
 
@@ -65,6 +67,8 @@ Source: `components/ui/`. Update this section when it changes.
 - Change currency and comparison basis → [ui-composition](docs/decisions/ui-composition.md)
 - Waiting and normal status colors and marks → [ui-composition](docs/decisions/ui-composition.md)
 - Folding of small, jumpy rows → [ui-composition](docs/decisions/ui-composition.md)
+- Section explanations and where they open → [ui-composition](docs/decisions/ui-composition.md)
+- Answer layout and its evidence table → [ui-composition](docs/decisions/ui-composition.md)
 - Section jump bar → [ui-composition](docs/decisions/ui-composition.md)
 - Date and late-data wording → [ui-composition](docs/decisions/ui-composition.md)
 - Source units and abbreviations on screen → [ui-composition](docs/decisions/ui-composition.md)
