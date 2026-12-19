@@ -113,6 +113,19 @@ it("gives the writer no figure that the table does not show", async () => {
   }
 });
 
+it("shows the week up to the day a question names when it asks why", async () => {
+  const f = await ask({ kind: "why", items: ["at.peeled"], when: ["2026-12-08"] });
+  expect(table(f)!.sub).toBe("2026년 12월 1일(화)과 12월 8일(화)");
+});
+it("answers about the last days of the supply table with the latest report", async () => {
+  expect(table(await ask({ kind: "supply", when: ["past:30"] }))!.title).toBe("중국 마늘 수급표");
+});
+
+it("says that the imports asked about along with a price are not in the answer", async () => {
+  const f = await ask({ kind: "value", items: ["imports", "at.peeled"], when: ["past:30"] });
+  expect(table(f)!.sub).toContain("수입량은 달마다 나오는 통계라 따로 물어봐 주세요");
+});
+
 describe("what is not answered", () => {
   it("shows the same four things whatever they say, for a question about buying", async () => {
     const f = await ask({ kind: "buy", items: ["at.peeled"] });

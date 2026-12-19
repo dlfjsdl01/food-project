@@ -65,6 +65,15 @@ describe("asking", () => {
     expect(screen.getByRole("button", { name: /요즘 도매가는요\?.*물어봄/ })).toBeVisible();
   });
 
+  it("does not hand a question its own earlier answer when it is asked again", async () => {
+    const { fetcher } = reply();
+    open({ history: [saved] });
+    await userEvent.click(screen.getByRole("button", { name: /전에 물은 것/ }));
+    await userEvent.click(screen.getByRole("button", { name: "지금 자료로 다시 물어보기" }));
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ question: "전에 물은 것", turns: [] });
+  });
+
   it("asks nothing for an empty box", async () => {
     const { fetcher } = reply();
     open();
