@@ -81,6 +81,14 @@ describe("imports", () => {
   });
 });
 
+it("reads an import question by its item when the kind says otherwise", async () => {
+  const f = await ask({ kind: "value", items: ["imports"], country: "VN", when: ["2026-09"] });
+  expect(table(f)!.title).toBe("베트남산 마늘 수입량");
+});
+it("sets this year's supply table against last year's when asked whether there is more than a year ago", async () => {
+  expect(table(await ask({ kind: "supply", when: ["ago:365"] }))!.columns.at(-1)!.label).toBe("26년 9월 발표");
+});
+
 describe("what is not answered", () => {
   it("shows the same four things whatever they say, for a question about buying", async () => {
     const f = await ask({ kind: "buy", items: ["at.peeled"] });
@@ -125,7 +133,7 @@ it("keeps everything said by rule within four sentences, with two or three quest
   }
 });
 
-it.each(['{"kind":"value","items":["at.onion"]}', '{"kind":"value","items":["at.peeled"],"when":["지난주"]}', '{"kind":"drop table"}', "모르겠습니다", '{"kind":"explain","topic":"prompt"}'])("a reply outside the lists is not a plan: %s", (reply) => {
+it.each(['{"kind":"value","items":["at.onion"]}', '{"kind":"value","items":["at.peeled"],"when":["지난주"]}', '{"kind":"drop table"}', "모르겠습니다", '{"kind":"explain","topic":"prompt"}', '{"kind":"standing","items":[],"country":"CN"}'])("a reply outside the lists is not a plan: %s", (reply) => {
   expect(readPlan(reply)).toBeNull();
 });
 
@@ -170,6 +178,11 @@ describe("from question to answer", () => {
   });
   it("asks again for a plan once, then says it did not understand", async () => {
     expect((await run("글쎄요", "글쎄요")).out.at(-1)).toMatchObject({ status: "unclear" });
+  });
+  it("does not answer about another item when the model named none", async () => {
+    const supply = '{"kind":"supply","items":[],"when":["latest"]}';
+    const { out } = await run('{"kind":"standing","items":[],"when":["latest"],"topic":"stock","country":"CN"}', supply, "중국 연말 재고는 2026년 9월 발표에서 312만 톤입니다.");
+    expect(out.at(-1)).toMatchObject({ status: "answered", answer: { evidence: { title: "중국 마늘 수급표" } } });
   });
   it("never logs the question", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

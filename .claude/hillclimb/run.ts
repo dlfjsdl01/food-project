@@ -1,4 +1,4 @@
-// Runs an eval: `bun .claude/hillclimb/run.ts <eval folder> <variant> --model <m> [--reps 2] [--ids a,b] [--max-calls 18]`
+// Runs an eval: `bun .claude/hillclimb/run.ts <eval folder> <variant> --model <m> [--reps 2] [--ids a,b] [--max-calls 18] [--workers 3]`
 // Each (case, rep) is written as it finishes; a rerun fills only what is missing.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,7 +53,7 @@ async function worker() {
     console.log(c.id, rep, JSON.stringify(g.grade));
   }
 }
-await Promise.all([worker(), worker(), worker()]);
+await Promise.all(Array.from({ length: Number(opt("workers", "3")) }, worker));
 
 const rows = lines(results).map((l) => JSON.parse(l));
 const names = [...new Set(rows.flatMap((r) => Object.keys(r.grade)))];
