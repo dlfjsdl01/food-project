@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { InsightCard } from "./insight-card";
@@ -20,5 +21,13 @@ describe("insight card", () => {
     expect(screen.queryByText("무슨 뜻인가")).not.toBeInTheDocument();
     rerender(<InsightCard insight={null} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("opens the rest on a phone with 자세히 읽기", async () => {
+    render(<InsightCard insight={ai} />);
+    const more = screen.getByRole("button", { name: "자세히 읽기" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    expect(screen.getByRole("button", { name: "접기" })).toHaveAttribute("aria-expanded", "true");
   });
 });

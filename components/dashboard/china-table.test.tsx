@@ -7,7 +7,7 @@ import { REGIONS } from "@/supabase/functions/_shared/catalog.ts";
 
 import { ChinaTable } from "./china-table";
 
-function regions() {
+function view() {
   const input: DashboardInput = {
     today: "2026-12-18",
     date: "2026-12-17",
@@ -30,27 +30,26 @@ function regions() {
     chartImports: [],
     frozenTrades: [],
     supply: [],
-        supplyNotices: [],
-        insight: null,
+    supplyNotices: [],
+    insight: null,
     ym: null,
     country: null,
   };
-  return buildDashboard(input).china;
+  return buildDashboard(input);
 }
 
 describe("China origin table", () => {
-  it("keeps every region and says which ones do not post the grade", () => {
-    render(<ChinaTable regions={regions()} cmpHeader="전일 대비" />);
-    expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(9);
-    expect(screen.getAllByText("이 산지는 일반 혼급 시세를 올리지 않습니다")).toHaveLength(8);
-    expect(screen.getByText("1.57–1.67")).toBeInTheDocument();
+  it("lists the regions that quote the grade and names the others in one sentence", () => {
+    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" />);
+    expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(1);
+    expect(screen.getByText(/펑현은 일반 혼급 시세를 올리지 않습니다/)).toHaveTextContent("창산, 라이우");
     // (1.57 + 1.67) / 2 × 2 × 200
-    expect(screen.getByText("648")).toBeInTheDocument();
+    expect(screen.getAllByText("648")[0]).toBeVisible();
   });
 
   it("opens a region's grades on click and closes them on a second click", async () => {
     const user = userEvent.setup();
-    render(<ChinaTable regions={regions()} cmpHeader="전일 대비" />);
+    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" />);
     const toggle = screen.getByRole("button", { name: /진샹 종합/ });
     const detail = document.getElementById(toggle.getAttribute("aria-controls")!)!;
     expect(detail).not.toBeVisible();
@@ -58,7 +57,7 @@ describe("China origin table", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(detail).toBeVisible();
-    expect(within(detail).getByText("1.20–1.30 위안/근")).toBeInTheDocument();
+    expect(within(detail).getByText("1.20–1.30위안/근")).toBeInTheDocument();
     expect(within(detail).getAllByText("시세 없음")).toHaveLength(3);
 
     await user.click(toggle);

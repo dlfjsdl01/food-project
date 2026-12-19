@@ -1,58 +1,88 @@
 "use client";
 
 import Link from "next/link";
+import { useId, useState } from "react";
 
 import { signOut } from "@/app/login/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CMP, type CmpKey } from "@/lib/dashboard/model";
+import { cn } from "@/lib/utils";
 
+import { Chevron } from "./marks";
 import { type DashboardQuery, useDashboardUrl } from "./use-dashboard-url";
 
 /** Earliest day the date box offers; days before the record start show the empty state. */
 const PICKER_MIN = "2020-01-01";
 
-export function DashboardHeader({ greeting, date, latest, cmp, query }: { greeting: string; date: string; latest: string; cmp: CmpKey; query: DashboardQuery }) {
-  const { go } = useDashboardUrl(query);
+function DateBox({ date, latest, query, label, className }: { date: string; latest: string; query: DashboardQuery; label: string; className?: string }) {
+  const id = useId();
+  const { go, pending } = useDashboardUrl(query);
+  // what is typed so far, until the screen shows that day
+  const [draft, setDraft] = useState({ shown: date, text: date });
+  if (draft.shown !== date) setDraft({ shown: date, text: date });
   return (
-    <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pt-2 pb-4">
-      <div className="flex flex-col gap-0.5">
-        <h1 className="text-xl font-semibold tracking-tight">마늘 모니터링 시스템</h1>
-        <p className="text-base text-muted-foreground">{greeting}</p>
+    <div className={className}>
+      <label htmlFor={id} className="shrink-0 font-semibold pc:text-sm pc:font-normal pc:text-muted-foreground">
+        {label}
+      </label>
+      <Input
+        id={id}
+        type="date"
+        className="dark:scheme-dark"
+        aria-busy={pending}
+        min={PICKER_MIN}
+        max={latest}
+        value={draft.text}
+        onChange={(e) => {
+          const v = e.target.value;
+          setDraft({ shown: date, text: v });
+          // a year typed digit by digit passes through days like 0202-12-17
+          if (v < PICKER_MIN) return;
+          go({ date: v >= latest ? undefined : v });
+        }}
+      />
+    </div>
+  );
+}
+
+export function DashboardHeader({ title, subtitle, date, latest, query }: { title: string; subtitle: string; date: string; latest: string; query: DashboardQuery }) {
+  const [open, setOpen] = useState(false);
+  const menu = useId();
+  const box = { date, latest, query };
+  const links = (button: { variant: "ghost" | "outline"; className?: string }) => (
+    <>
+      <Link href="/supply" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>
+        중국 수급표
+      </Link>
+      <form action={signOut} className="contents">
+        <Button type="submit" variant={button.variant} className={cn("font-semibold", button.className)}>
+          로그아웃
+        </Button>
+      </form>
+    </>
+  );
+  return (
+    <header>
+      <div className="flex items-center justify-between gap-3 pt-3.5 pb-3 pc:pt-4.5">
+        <div>
+          <p className="text-sm font-semibold text-muted-foreground max-pc:hidden">마늘 모니터링 시스템</p>
+          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+          <p className="text-sm text-muted-foreground">{subtitle}</p>
+        </div>
+        <Button variant="outline" aria-expanded={open} aria-controls={menu} onClick={() => setOpen(!open)} className="font-semibold pc:hidden">
+          메뉴
+          <Chevron />
+        </Button>
+        <div className="flex items-center gap-2 max-pc:hidden">
+          <DateBox {...box} label="기준일" className="flex items-center gap-2" />
+          {links({ variant: "ghost" })}
+        </div>
       </div>
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        <Input
-          type="date"
-          aria-label="기준일"
-          className="w-auto flex-1 sm:flex-none"
-          min={PICKER_MIN}
-          max={latest}
-          value={date}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v) go({ date: v === latest ? undefined : v });
-          }}
-        />
-        <Tabs value={cmp} onValueChange={(v) => go({ cmp: v === "d1" ? undefined : String(v) })} className="w-full sm:w-auto">
-          <TabsList aria-label="비교 기준" className="w-full sm:w-auto">
-            {(Object.keys(CMP) as CmpKey[]).map((k) => (
-              <TabsTrigger key={k} value={k}>
-                {CMP[k].toggle}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <nav className="flex items-center gap-1">
-          <Link href="/supply" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <span className="max-[480px]:hidden">중국 </span>수급표
-          </Link>
-          <form action={signOut}>
-            <Button type="submit" variant="ghost" size="sm">
-              로그아웃
-            </Button>
-          </form>
-        </nav>
+      <div id={menu} hidden={!open} className="pc:hidden">
+        <div className="mb-3.5 grid gap-2.5 rounded-2xl bg-muted px-4 py-3.5">
+          <DateBox {...box} label="다른 날짜 보기" className="grid gap-1.5" />
+          <div className="flex gap-2">{links({ variant: "outline", className: "flex-1 bg-card" })}</div>
+        </div>
       </div>
     </header>
   );

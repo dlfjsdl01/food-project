@@ -1,180 +1,141 @@
 "use client";
 
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fmt, md, mdPlain, weekday } from "@/lib/dashboard/format";
-import type { ChinaCell, ChinaRegion } from "@/lib/dashboard/model";
+import { Table, TableBody, TableHeader } from "@/components/ui/table";
+import { fmt, topicParticle } from "@/lib/dashboard/format";
+import type { ChinaCell, ChinaRegion, Why } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 import { GRADES, type GradeKey } from "@/supabase/functions/_shared/catalog.ts";
 
-import { AsOf, ChangeText, SectionHead } from "./marks";
+import { ChangeReason } from "./change-reason";
+import { Cell, EmptyRow, Figure, Head, PC_ONLY, PHONE_LAST, Row, Second } from "./data-table";
+import { AsOfText, CardNote, ChangeText, Chevron, SectionHead, Spark } from "./marks";
 import { OptionSelect } from "./option-select";
+import { Section } from "./section-nav";
 
 const GRADE_OPTIONS = GRADES.map((g) => ({ value: g.key, label: `${g.ko} (${g.cn})` }));
-// narrow phones keep 산지, 원/kg, 변동 and 기준일; the 元 range moves into the expanded row
-const WIDE_ONLY = "max-[480px]:hidden";
-const CELL = "px-3 py-2.5 max-[480px]:px-[7px]";
 
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="text-sm text-muted-foreground">–</span>;
-  const w = 84;
-  const h = 22;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pts = values.map((v, i) => `${((i / (values.length - 1)) * (w - 2) + 1).toFixed(1)},${(max === min ? h / 2 : h - 2 - ((v - min) / (max - min)) * (h - 4)).toFixed(1)}`);
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden className="block">
-      <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} />
-    </svg>
-  );
-}
+const range = (c: { low: number; high: number }) => `${fmt(c.low, 2)}–${fmt(c.high, 2)}`;
 
-/** The date of a value; on phones a late mark goes under the date so the table keeps its width. */
-function DateMark({ date, late }: { date: string | null; late: boolean }) {
-  if (!date) return <AsOf late={late}>자료 없음</AsOf>;
+function GradeDetail({ grade, cell }: { grade: (typeof GRADES)[number]; cell: ChinaCell }) {
   return (
-    <AsOf late={late}>
-      {mdPlain(date)}
-      <span className="max-[480px]:block">({weekday(date)})</span>
-      {late ? (
-        <>
-          <span className="max-[480px]:hidden"> · </span>
-          <span className="max-[480px]:block">새 자료 없음</span>
-        </>
-      ) : null}
-    </AsOf>
-  );
-}
-
-function DetailItem({ grade, cell }: { grade: (typeof GRADES)[number]; cell: ChinaCell }) {
-  return (
-    <div className="rounded-md border bg-card px-2.5 py-2 text-sm whitespace-normal">
-      <span className="text-muted-foreground">
-        {grade.ko} {grade.cn}
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-2.5 not-first:border-t pc:grid-cols-1 pc:gap-0.5 pc:border-t-0!">
+      <span>
+        {grade.ko} <span className="text-sm text-muted-foreground">{grade.cn}</span>
       </span>
       {cell.kind === "price" ? (
-        <>
-          <b className="my-0.5 block text-base font-semibold tabular-nums">
-            {fmt(cell.low, 2)}–{fmt(cell.high, 2)} 위안/근
-          </b>
-          <span className="tabular-nums">
-            {cell.krwPerKg == null ? "–" : `${fmt(cell.krwPerKg)}원/kg`} · <ChangeText change={cell.change} />
+        <span className="text-right pc:text-left">
+          <span className="block">
+            <Figure>{cell.krwPerKg == null ? "–" : fmt(cell.krwPerKg)}</Figure>원/kg
           </span>
-          {cell.late ? (
-            <span className="mt-0.5 block">
-              <AsOf late>{md(cell.date)} · 새 자료 없음</AsOf>
-            </span>
-          ) : null}
-        </>
+          <Second>{range(cell)}위안/근</Second>
+          <ChangeText change={cell.change} />
+          <AsOfText asOf={cell.asOf} className="block" />
+        </span>
       ) : (
-        <b className="my-0.5 block text-base font-semibold text-muted-foreground">시세 없음</b>
+        <span className="text-sm text-muted-foreground">시세 없음</span>
       )}
-    </div>
+    </li>
   );
 }
 
-export function ChinaTable({ regions, cmpHeader }: { regions: ChinaRegion[]; cmpHeader: string }) {
+export function ChinaTable({ regions, why, than }: { regions: ChinaRegion[]; why: Record<GradeKey, Why | null>; than: string }) {
   const [grade, setGrade] = useState<GradeKey>("ybhj");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const gradeName = GRADES.find((g) => g.key === grade)!.ko;
+  const listed = regions.flatMap((r) => {
+    const cell = r.grades[grade];
+    return cell.kind === "price" ? [{ region: r, cell }] : [];
+  });
+  const absent = regions.filter((r) => r.grades[grade].kind === "none").map((r) => r.ko);
   const toggle = (key: string) =>
     setOpen((s) => {
       const n = new Set(s);
-      if (n.has(key)) n.delete(key);
-      else n.add(key);
+      if (!n.delete(key)) n.add(key);
       return n;
     });
 
   return (
-    <section className="mb-7">
-      <SectionHead title="중국 산지 시세" description="중국 마늘 시세 사이트(大蒜网)의 산지별 하루 시세입니다. 원화는 그날 환율로 바꾼 값이고, 1근(斤)은 500g입니다.">
-        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          등급
-          <OptionSelect options={GRADE_OPTIONS} value={grade} onChange={(v) => setGrade(v as GradeKey)} label="등급" />
-        </label>
+    <Section id="china">
+      <SectionHead title="중국 산지 시세" description="중국 마늘 시세 사이트(大蒜网)의 하루 시세입니다. 1근(斤)은 500g입니다.">
+        <OptionSelect options={GRADE_OPTIONS} value={grade} onChange={(v) => setGrade(v as GradeKey)} label="등급" className="bg-card font-semibold" />
       </SectionHead>
-      <Card className="gap-0 py-0">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className={cn(CELL, "text-sm text-muted-foreground")}>산지</TableHead>
-              <TableHead className={cn(CELL, WIDE_ONLY, "text-right text-sm text-muted-foreground")}>가격 (위안/근)</TableHead>
-              <TableHead className={cn(CELL, "text-right text-sm text-muted-foreground")}>원화 (원/kg)</TableHead>
-              <TableHead className={cn(CELL, "text-right text-sm text-muted-foreground")}>{cmpHeader}</TableHead>
-              <TableHead className={cn(CELL, WIDE_ONLY, "text-sm text-muted-foreground")}>최근 30일</TableHead>
-              <TableHead className={cn(CELL, "text-sm text-muted-foreground")}>기준일</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="tabular-nums">
-            {regions.map((r) => {
-              const cell = r.grades[grade];
-              const id = `china-${r.key}`;
-              const expanded = open.has(r.key);
-              return (
-                <Fragment key={r.key}>
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell className={CELL}>
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        aria-controls={id}
-                        onClick={() => toggle(r.key)}
-                        className="inline-flex min-h-11 items-center gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} aria-hidden className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-90")} />
-                        {r.ko}
-                        <span className="text-sm text-muted-foreground max-[480px]:hidden">{r.cn}</span>
-                      </button>
-                    </TableCell>
-                    {cell.kind === "price" ? (
-                      <>
-                        <TableCell className={cn(CELL, WIDE_ONLY, "text-right")}>
-                          {fmt(cell.low, 2)}–{fmt(cell.high, 2)}
-                        </TableCell>
-                        <TableCell className={cn(CELL, "text-right")}>{cell.krwPerKg == null ? "–" : fmt(cell.krwPerKg)}</TableCell>
-                        <TableCell className={cn(CELL, "text-right")}>
+      <div className="grid gap-3">
+        {why[grade] ? <ChangeReason why={why[grade]} basis={than} row /> : null}
+        <Card className="gap-0 py-0">
+          <Table>
+            <TableHeader>
+              <Row>
+                <Head>산지</Head>
+                <Head className={PC_ONLY}>위안/근</Head>
+                <Head>원/kg</Head>
+                <Head className={PHONE_LAST}>{than}</Head>
+                <Head className={cn(PC_ONLY, "text-left")}>최근 30일</Head>
+              </Row>
+            </TableHeader>
+            <TableBody className="tabular-nums">
+              {listed.length ? (
+                listed.map(({ region: r, cell }, i) => {
+                  const id = `china-${r.key}`;
+                  const expanded = open.has(r.key);
+                  return (
+                    <Fragment key={r.key}>
+                      <Row className={cn((expanded || i === listed.length - 1) && "border-b-0")}>
+                        <Cell>
+                          <Button
+                            variant="ghost"
+                            aria-expanded={expanded}
+                            aria-controls={id}
+                            onClick={() => toggle(r.key)}
+                            className="h-auto min-h-11 w-full justify-start gap-2.5 rounded-lg border-0 px-0 py-0 text-left leading-snug font-semibold whitespace-normal hover:bg-transparent aria-expanded:bg-transparent"
+                          >
+                            <Chevron className="text-muted-foreground" />
+                            <span>
+                              {r.ko} <span className="text-sm font-normal text-muted-foreground">{r.cn}</span>
+                              <Second className="pc:hidden">{range(cell)}위안</Second>
+                              <AsOfText asOf={cell.asOf} className="block" />
+                            </span>
+                          </Button>
+                        </Cell>
+                        <Cell className={PC_ONLY}>{range(cell)}</Cell>
+                        <Cell>
+                          <Figure>{cell.krwPerKg == null ? "–" : fmt(cell.krwPerKg)}</Figure>
+                        </Cell>
+                        <Cell className={PHONE_LAST}>
                           <ChangeText change={cell.change} />
-                        </TableCell>
-                        <TableCell className={cn(CELL, WIDE_ONLY)}>
+                        </Cell>
+                        <Cell className={PC_ONLY}>
                           <Spark values={cell.spark} />
-                        </TableCell>
-                        <TableCell className={CELL}>
-                          <DateMark date={cell.date} late={cell.late} />
-                        </TableCell>
-                      </>
-                    ) : (
-                      <>
-                        <TableCell colSpan={3} className={cn(CELL, "text-right whitespace-normal text-muted-foreground")}>
-                          <span className="max-[480px]:hidden">이 산지는 {gradeName} 시세를 올리지 않습니다</span>
-                          <span className="min-[481px]:hidden">이 등급 시세 없음</span>
-                        </TableCell>
-                        <TableCell className={cn(CELL, WIDE_ONLY)} />
-                        <TableCell className={CELL}>
-                          <DateMark date={r.date} late={r.late} />
-                        </TableCell>
-                      </>
-                    )}
-                  </TableRow>
-                  <TableRow id={id} hidden={!expanded} className="bg-muted hover:bg-muted">
-                    <TableCell colSpan={6} className="p-0">
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2 p-3">
-                        {GRADES.map((g) => (
-                          <DetailItem key={g.key} grade={g} cell={r.grades[g.key]} />
-                        ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                </Fragment>
-              );
-            })}
-          </TableBody>
-        </Table>
-        <div className="border-t px-3 py-2.5 text-sm text-muted-foreground">산지 이름을 누르면 그 산지의 모든 등급 시세를 볼 수 있습니다.</div>
-      </Card>
-    </section>
+                        </Cell>
+                      </Row>
+                      <Row id={id} hidden={!expanded} className="bg-muted hover:bg-muted">
+                        <Cell colSpan={5} className="p-0! whitespace-normal">
+                          <ul aria-label={`${r.ko}의 모든 등급`} className="px-4 py-1 pc:grid pc:grid-cols-5 pc:gap-x-5 pc:px-5">
+                            {GRADES.map((g) => (
+                              <GradeDetail key={g.key} grade={g} cell={r.grades[g.key]} />
+                            ))}
+                          </ul>
+                        </Cell>
+                      </Row>
+                    </Fragment>
+                  );
+                })
+              ) : (
+                <EmptyRow>최근 10일 동안 올라온 {gradeName} 시세가 없습니다.</EmptyRow>
+              )}
+            </TableBody>
+          </Table>
+          {listed.length ? (
+            <CardNote>
+              산지 이름을 누르면 모든 등급을 볼 수 있습니다.
+              {absent.length ? ` ${absent.join(", ")}${topicParticle(absent.at(-1)!)} ${gradeName} 시세를 올리지 않습니다.` : ""}
+            </CardNote>
+          ) : null}
+        </Card>
+      </div>
+    </Section>
   );
 }
