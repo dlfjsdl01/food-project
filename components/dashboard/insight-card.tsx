@@ -2,11 +2,12 @@
 
 import { useId, useState } from "react";
 
+import { AskLink } from "@/components/ask/ask-link";
 import { Card } from "@/components/ui/card";
 import type { InsightView } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
-import { FoldButton } from "./marks";
+import { FoldButton, ForwardMark } from "./marks";
 
 /**
  * What changed and what it means. A phone shows the conclusion and opens the
@@ -18,7 +19,7 @@ export function InsightCard({ insight }: { insight: InsightView | null }) {
   if (!insight) return null;
   return (
     <section aria-labelledby={`${id}-title`}>
-      <Card className="gap-0 bg-[color-mix(in_oklab,var(--line-now)_6%,var(--card))] pt-3.5 pb-1 text-base ring-line-now/20 pc:px-1 pc:pt-4.5 pc:pb-4">
+      <Card className="gap-0 bg-[color-mix(in_oklab,var(--line-now)_6%,var(--card))] pt-3.5 pb-0 text-base ring-line-now/20 pc:px-1 pc:pt-4.5 pc:pb-4">
         <h2 id={`${id}-title`} className="px-4 text-sm font-semibold text-line-now">
           시세 풀이
         </h2>
@@ -47,9 +48,15 @@ export function InsightCard({ insight }: { insight: InsightView | null }) {
             {insight.asOf}
           </p>
         </div>
-        <FoldButton open={open} onToggle={() => setOpen(!open)} controls={`${id}-more`} className="h-11 pc:hidden">
-          {open ? "접기" : "자세히 읽기"}
-        </FoldButton>
+        <div className="mt-2.5 flex border-t border-line-now/20 pc:hidden">
+          <FoldButton open={open} onToggle={() => setOpen(!open)} controls={`${id}-more`} className="h-12 w-auto flex-1">
+            {open ? "접기" : "자세히 읽기"}
+          </FoldButton>
+          <AskLink className="flex h-12 flex-1 items-center justify-center gap-1.5 border-l border-line-now/20 font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset">
+            물어보기
+            <ForwardMark />
+          </AskLink>
+        </div>
       </Card>
     </section>
   );

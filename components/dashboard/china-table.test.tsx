@@ -40,8 +40,8 @@ function view() {
 
 describe("China origin table", () => {
   it("lists the regions that quote the grade and names the others in one sentence", () => {
-    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" />);
-    expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(1);
+    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" explanation={[]} />);
+    expect(screen.getAllByRole("button", { expanded: false, name: /진샹/ })).toHaveLength(1);
     expect(screen.getByText(/펑현은 일반 혼급 시세를 올리지 않습니다/)).toHaveTextContent("창산, 라이우");
     // (1.57 + 1.67) / 2 × 2 × 200
     expect(screen.getAllByText("648")[0]).toBeVisible();
@@ -49,7 +49,7 @@ describe("China origin table", () => {
 
   it("opens a region's grades on click and closes them on a second click", async () => {
     const user = userEvent.setup();
-    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" />);
+    render(<ChinaTable regions={view().china} why={view().chinaWhy} than="하루 전보다" explanation={[]} />);
     const toggle = screen.getByRole("button", { name: /진샹 종합/ });
     const detail = document.getElementById(toggle.getAttribute("aria-controls")!)!;
     expect(detail).not.toBeVisible();

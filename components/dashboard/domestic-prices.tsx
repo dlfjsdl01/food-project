@@ -2,13 +2,15 @@
 
 import { useId, useState } from "react";
 
+import { ExplainedHead } from "@/components/ask/explained-head";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableHeader } from "@/components/ui/table";
+import type { Explanation } from "@/lib/ask/explain";
 import { fmt, md, weight } from "@/lib/dashboard/format";
 import type { AsOf, AtRow, AtView, KamisCell, KamisView } from "@/lib/dashboard/model";
 
 import { Cell, EmptyRow, Figure, Head, Row, Second } from "./data-table";
-import { AsOfText, CardNote, ChangeText, FoldButton, SectionHead } from "./marks";
+import { AsOfText, CardNote, ChangeText, FoldButton } from "./marks";
 import { Section } from "./section-nav";
 
 function TableTitle({ title, about, date, asOf }: { title: string; about: string; date: string | null; asOf: AsOf }) {
@@ -56,13 +58,13 @@ function Surveyed({ cell }: { cell: KamisCell | null }) {
   );
 }
 
-export function DomesticPrices({ at, kamis, than, withIt }: { at: AtView; kamis: KamisView; than: string; withIt: string }) {
+export function DomesticPrices({ at, kamis, than, withIt, explanation }: { at: AtView; kamis: KamisView; than: string; withIt: string; explanation: Explanation[] }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const absent = at.absent.length ? `이날 거래가 없던 품목: ${at.absent.join(", ")}` : null;
   return (
     <Section id="domestic">
-      <SectionHead title="국내 시세" />
+      <ExplainedHead section="domestic" explanation={explanation} title="국내 시세" />
       <div className="grid items-start gap-3 pc:grid-cols-2">
         <Card className="gap-0 py-0">
           <TableTitle title="도매시장 거래가 (aT)" about="전국 공영도매시장에서 실제 거래된 평균가" date={at.date} asOf={at.asOf} />
@@ -127,7 +129,7 @@ export function DomesticPrices({ at, kamis, than, withIt }: { at: AtView; kamis:
               )}
             </TableBody>
           </Table>
-          {kamis.rows.length ? <CardNote>변동은 {withIt} 비교한 값입니다.</CardNote> : null}
+          {kamis.rows.length ? <CardNote>변동은 {withIt} 비교한 값입니다. ‘조사 없음’은 KAMIS가 최근 10일 안에 조사한 값이 없다는 뜻입니다.</CardNote> : null}
         </Card>
       </div>
     </Section>

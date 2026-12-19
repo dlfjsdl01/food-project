@@ -129,9 +129,9 @@ export const DEFAULT_CMP: CmpKey = "w1";
 /** A baseline further than this before the wanted day is not that day's comparison. */
 const BASELINE_SLACK_DAYS = 10;
 /** A region whose last quote of a grade is older than this is left out of the table. */
-const QUOTE_DAYS = 10;
+export const QUOTE_DAYS = 10;
 /** How far back a value is still shown, with its date, when nothing newer came. */
-const WINDOW_DAYS = 30;
+export const WINDOW_DAYS = 30;
 /** Missing weekdays of a daily source that deserve a notice of their own. */
 const ALERT_WEEKDAYS = 2;
 /** Trades and imports under this weight are folded away. */
@@ -180,7 +180,7 @@ export function moved(now: number | null | undefined, base: number | null | unde
   return Number(diff.toFixed(digits)) === 0 ? c : { dir: c.dir, text: `${mark} ${fmt(diff, digits)}${amount.unit} (${pct})` };
 }
 
-type Point = { date: string; value: number };
+export type Point = { date: string; value: number };
 
 /** The point to compare with, or null when the closest one is too far before the wanted day. */
 export function baseline<T extends { date: string }>(points: T[], refDate: string, days: number): T | null {
@@ -205,7 +205,7 @@ function cnyPoints(fx: FxRow[]): Point[] {
 }
 
 /** The 원/위안 rate of the latest day on or before a date. */
-function cnyOn(fx: FxRow[], date: string): Point | null {
+export function cnyOn(fx: FxRow[], date: string): Point | null {
   const pts = cnyPoints(fx);
   let lo = 0;
   let hi = pts.length - 1;
@@ -224,8 +224,8 @@ const round = (n: number) => Math.round(n);
 const monthName = (ym: string) => `${Number(ym.slice(5, 7))}월`;
 
 /** Weekdays after `last` up to and including `date`: the days a daily source still owes. */
-function missingWeekdays(last: string, date: string): number {
-  return last >= date ? 0 : dateRange(addDays(last, 1), date).filter(isWeekday).length;
+function missingWeekdays(last: string, date: string): string[] {
+  return last >= date ? [] : dateRange(addDays(last, 1), date).filter(isWeekday);
 }
 
 // ───────────── output ─────────────
@@ -289,6 +289,11 @@ export type Kpi = {
 export type KpiGroup = { title: string; basis: string; /** Said instead of a change that has no baseline. */ noBaseline: string; kpis: Kpi[] };
 export type Freshness = { label: string; value: string; late: boolean };
 export type LateNotice = { title: string; text: string };
+export type DailySource = "china" | "at" | "kamis" | "fx";
+/** A daily source with a notice of its own: the day last shown and the weekdays it still owes. */
+export type LateSource = { source: DailySource; last: string | null; missing: string[] };
+/** A source whose newer value is awaited: what is shown for now, and what has not come. */
+export type Waiting = { name: string; shown: string; reason: string };
 export type ChartSeries = { title: string; short: string; monthly: boolean; /** The last day (or month) of the range. */ end: string; points: Point[] };
 export type SupplyCell = { label: string; value: string | null; unit: string; sub: string | null; change?: Change | null };
 export type SupplyView = { meetingYm: string; meeting: string; forecast: string | null; cells: SupplyCell[] };
@@ -303,7 +308,9 @@ export type DashboardView = {
   cmp: CmpKey;
   beforeRecord: boolean;
   alerts: LateNotice[];
+  late: LateSource[];
   freshness: Freshness[];
+  waiting: Waiting[];
   daily: KpiGroup;
   monthly: KpiGroup;
   china: ChinaRegion[];
@@ -344,7 +351,9 @@ export function buildDashboard(input: DashboardInput): DashboardView {
       subtitle: `${ymd(date)} 기록을 찾고 있습니다`,
       beforeRecord: true,
       alerts: [],
+      late: [],
       freshness: [],
+      waiting: [],
       daily: group,
       monthly: group,
       china: [],
@@ -363,13 +372,15 @@ export function buildDashboard(input: DashboardInput): DashboardView {
   const at = buildAt(input, days);
   const kamis = buildKamis(input, days);
   const supply = buildSupply(input);
-  const { alerts, freshness } = buildStatus(input, { at, kamis, months, supply });
+  const { alerts, late, freshness, waiting } = buildStatus(input, { at, kamis, months, supply });
 
   return {
     ...base,
     beforeRecord: false,
     alerts,
+    late,
     freshness,
+    waiting,
     daily: {
       title: "매일 바뀌는 값",
       basis: `${md(date)} · ${CMP[cmp].than}`,
@@ -414,25 +425,28 @@ function buildStatus(input: DashboardInput, ctx: { at: AtView; kamis: KamisView;
   const { date } = input;
   const viewingLatest = date === input.latest;
   const alerts: LateNotice[] = [];
-  const notice = (name: string, source: string, last: string | null, shownDate = last) => {
+  const overdue: LateSource[] = [];
+  const notice = (key: DailySource, name: string, source: string, last: string | null, shownDate = last) => {
     if (!last) {
+      overdue.push({ source: key, last, missing: [] });
       if (viewingLatest) alerts.push({ title: `${name} 값이 들어오지 않고 있습니다`, text: `최근 한 달 동안 받은 자료가 없습니다. ${source} 다시 자료를 올리면 자동으로 채워집니다.` });
       return;
     }
-    const n = missingWeekdays(last, date);
-    if (n < ALERT_WEEKDAYS) return;
+    const missing = missingWeekdays(last, date);
+    if (missing.length < ALERT_WEEKDAYS) return;
+    overdue.push({ source: key, last: shownDate ?? last, missing });
     alerts.push({
-      title: `${name} 값이 ${running(n)} 들어오지 않았습니다`,
+      title: `${name} 값이 ${running(missing.length)} 들어오지 않았습니다`,
       text: `마지막으로 받은 ${md(shownDate ?? last)} 값을 보여 드립니다.${viewingLatest ? ` ${source} 다시 자료를 올리면 자동으로 채워집니다.` : ""}`,
     });
   };
-  const waiting = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " 값입니다. 새 자료가 아직 없습니다" : ""}` : "자료 없음");
+  const shownDay = (d: string | null, late: boolean) => (d ? `${md(d)}${late ? " 값입니다. 새 자료가 아직 없습니다" : ""}` : "자료 없음");
 
   // China: each region posts its own article
   const posted = REGIONS.map((r) => ({ ko: r.ko, date: latestArticle(input, r.key) }));
   const newest = posted.reduce<string | null>((m, r) => (r.date && (!m || r.date > m) ? r.date : m), null);
   const behind = posted.filter((r) => r.date !== date);
-  let chinaText = waiting(newest, newest !== date);
+  let chinaText = shownDay(newest, newest !== date);
   if (newest && behind.length && !posted.every((r) => r.date === newest)) {
     const days = [...new Set(behind.map((r) => r.date))].sort().reverse();
     chinaText = days
@@ -442,13 +456,13 @@ function buildStatus(input: DashboardInput, ctx: { at: AtView; kamis: KamisView;
       })
       .join(". ");
   }
-  notice("중국 산지 시세", "大蒜网이", newest);
+  notice("china", "중국 산지 시세", "大蒜网이", newest);
 
   const collected = input.atDays.filter((d) => d.complete && d.trade_date <= date).reduce<string | null>((m, d) => (!m || d.trade_date > m ? d.trade_date : m), null);
-  notice("국내 도매시장", "aT가", ctx.at.date && collected, ctx.at.date);
-  notice("도·소매 조사 가격(KAMIS)", "KAMIS가", ctx.kamis.date);
+  notice("at", "국내 도매시장", "aT가", ctx.at.date && collected, ctx.at.date);
+  notice("kamis", "도·소매 조사 가격(KAMIS)", "KAMIS가", ctx.kamis.date);
   const cny = cnyOn(input.fx, date);
-  notice("환율", "한국은행이", cny?.date ?? null);
+  notice("fx", "환율", "한국은행이", cny?.date ?? null);
 
   const unread = viewingLatest ? input.supplyNotices.filter((n) => !input.supply.some((r) => r.meeting === n.meeting)).sort((a, b) => (a.meeting < b.meeting ? 1 : -1))[0] : undefined;
   const { at, kamis, months, supply } = ctx;
@@ -457,8 +471,8 @@ function buildStatus(input: DashboardInput, ctx: { at: AtView; kamis: KamisView;
   const fxLate = !cny || cny.date < lastWeekday(date);
   const freshness: Freshness[] = [
     { label: "중국 산지 시세 (大蒜网)", value: chinaText, late: behind.length > 0 },
-    { label: "전국 도매시장 거래가 (aT)", value: waiting(at.date, atLate), late: atLate },
-    { label: "도·소매 조사 가격 (KAMIS)", value: waiting(kamis.date, kamisLate), late: kamisLate },
+    { label: "전국 도매시장 거래가 (aT)", value: shownDay(at.date, atLate), late: atLate },
+    { label: "도·소매 조사 가격 (KAMIS)", value: shownDay(kamis.date, kamisLate), late: kamisLate },
     {
       label: "수입 통계 (관세청)",
       value: months.shown ? `${ymLabel(months.shown)}분${months.late ? `입니다. ${monthName(months.expected)}분은 아직 확정되지 않았습니다` : ""}` : "자료 없음",
@@ -469,9 +483,28 @@ function buildStatus(input: DashboardInput, ctx: { at: AtView; kamis: KamisView;
       value: `${supply ? `${ymLabel(supply.meetingYm)} 발표` : "자료 없음"}${unread ? `. 새 발표(${ymLabel(unread.meeting)})를 아직 읽지 못했습니다` : ""}`,
       late: !supply || !!unread,
     },
-    { label: "환율", value: waiting(cny?.date ?? null, fxLate), late: fxLate },
+    { label: "환율", value: shownDay(cny?.date ?? null, fxLate), late: fxLate },
   ];
-  return { alerts, freshness };
+  const day = (d: string | null) => (d ? `${md(d)} 값` : "자료 없음");
+  const waiting: Waiting[] = [
+    ...[...new Set(behind.map((r) => r.date))]
+      .sort()
+      .reverse()
+      .map((d) => {
+        const names = behind.filter((r) => r.date === d).map((r) => r.ko);
+        return { name: `중국 산지 ${names.length}곳`, shown: day(d), reason: `${names.join(", ")}의 새 시세 글을 아직 받지 못했습니다` };
+      }),
+    ...(atLate ? [{ name: "도매시장 거래가 (aT)", shown: day(at.date), reason: "그 뒤의 거래 자료를 아직 다 받지 못했습니다" }] : []),
+    ...(kamisLate ? [{ name: "도·소매 조사 가격 (KAMIS)", shown: day(kamis.date), reason: "그 뒤에 조사한 값을 아직 받지 못했습니다" }] : []),
+    ...(fxLate ? [{ name: "원/위안 환율", shown: day(cny?.date ?? null), reason: "그 뒤의 환율을 아직 받지 못했습니다" }] : []),
+    ...(months.late
+      ? [{ name: "수입 통계 (관세청)", shown: months.shown ? `${ymLabel(months.shown)}분` : "자료 없음", reason: `${monthName(months.expected)}분이 아직 확정되지 않았습니다` }]
+      : []),
+    ...(!supply || unread
+      ? [{ name: "중국 수급표", shown: supply ? `${ymLabel(supply.meetingYm)} 발표` : "자료 없음", reason: unread ? `새 발표(${ymLabel(unread.meeting)})를 아직 읽지 못했습니다` : "받은 발표가 없습니다" }]
+      : []),
+  ];
+  return { alerts, late: overdue, freshness, waiting };
 }
 
 /** The last day a region posted anything, within the window. */
@@ -486,20 +519,25 @@ function latestArticle(input: DashboardInput, region: RegionKey): string | null 
   return last;
 }
 
-type ChinaPoint = { date: string; low: number; high: number; mid: number; rate: number | null; krw: number | null };
+export type ChinaPoint = { date: string; low: number; high: number; mid: number; rate: number | null; krw: number | null };
+
+/** A quote in 위안/근 with its day's exchange rate and the 원/kg it comes to. */
+export function chinaPoint(r: Pick<GradePriceRow, "price_date" | "low" | "high">, fx: FxRow[]): ChinaPoint {
+  const low = Number(r.low);
+  const high = Number(r.high);
+  const mid = (low + high) / 2;
+  const rate = cnyOn(fx, r.price_date)?.value ?? null;
+  return { date: r.price_date, low, high, mid, rate, krw: rate == null ? null : mid * JIN_PER_KG * rate };
+}
 
 function buildChina(input: DashboardInput, days: number) {
   const { date } = input;
   const series = new Map<string, ChinaPoint[]>();
   for (const r of input.china) {
     if (r.price_date > date) continue;
-    const low = Number(r.low);
-    const high = Number(r.high);
-    const mid = (low + high) / 2;
-    const rate = cnyOn(input.fx, r.price_date)?.value ?? null;
     const key = `${r.region}|${r.grade}`;
     const pts = series.get(key) ?? [];
-    pts.push({ date: r.price_date, low, high, mid, rate, krw: rate == null ? null : mid * JIN_PER_KG * rate });
+    pts.push(chinaPoint(r, input.fx));
     series.set(key, pts);
   }
   for (const pts of series.values()) pts.sort(byDate);
@@ -579,9 +617,10 @@ function explain(
   };
 }
 
-type AtPoint = Point & { kg: number };
+export type AtPoint = Point & { kg: number };
 
-function atSeries(input: DashboardInput, item: string, origin: string): AtPoint[] {
+/** A day's average of an item group at the wholesale markets, only for days whose trades were all collected. */
+export function atSeries(input: Pick<DashboardInput, "atDays" | "atDaily" | "date">, item: string, origin: string): AtPoint[] {
   const complete = new Set(input.atDays.filter((d) => d.complete).map((d) => d.trade_date));
   return input.atDaily
     .filter((r) => r.item_group === item && r.origin_group === origin && r.trade_date <= input.date && Number(r.volume_kg) > 0 && complete.has(r.trade_date))
@@ -619,7 +658,7 @@ function buildAt(input: DashboardInput, days: number): AtView {
   };
 }
 
-function kamisSeries(input: DashboardInput, item: string, variety: string, kind: "wholesale" | "retail"): Point[] {
+export function kamisSeries(input: Pick<DashboardInput, "kamis" | "date">, item: string, variety: string, kind: "wholesale" | "retail"): Point[] {
   return input.kamis
     .filter((r) => r.item_code === item && r.row_variety === variety && r.kind === kind && r.krw_per_kg != null && r.survey_date <= input.date)
     .map((r) => ({ date: r.survey_date, value: Number(r.krw_per_kg) }))
@@ -852,8 +891,10 @@ function buildCharts(input: DashboardInput, months: string[]): ChartSeries[] {
   const confirmed = new Set(months);
   const jinxiang = input.jinxiangHistory
     .filter((r) => r.price_date <= input.date)
-    .map((r) => ({ date: r.price_date, value: ((Number(r.low) + Number(r.high)) / 2) * JIN_PER_KG * (cnyOn(input.fx, r.price_date)?.value ?? NaN) }))
-    .filter((p) => !Number.isNaN(p.value))
+    .flatMap((r) => {
+      const p = chinaPoint(r, input.fx);
+      return p.krw == null ? [] : [{ date: p.date, value: p.krw }];
+    })
     .sort(byDate);
   const monthly = (hs: string): Point[] =>
     [...confirmed].sort().flatMap((ym) => {

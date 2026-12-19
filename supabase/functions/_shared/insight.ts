@@ -184,11 +184,11 @@ function figures(text: string): Figure[] {
 const CALENDAR = new Set(["월", "일", "년"]);
 const UP = /올랐|오르|올라|오른|오름|상승|늘었|늘어|늘고|늘면|늘린|증가|높아|비싸/g;
 const DOWN = /내렸|내려|내리|내린|내림|하락|떨어|줄었|줄어|줄고|줄면|줄인|감소|낮아|(?<!비)싸[졌진지]/g;
-const ADVICE =
+export const ADVICE =
   /사\s?두|사세요|사야|사는 (?:것|편|게)|사들이|매입(?:하세요|할 때|을 (?:서|미|늘|줄))|구매(?:하세요|할 때)|서두르|서둘|미루|미뤄|파는 (?:것|편|게)|팔아|팔기 좋|파세요|권합|권해|추천|유리|좋은 (?:때|시기|기회)|적기(?!는)|기회입/;
-const FORECAST = /(?:오를|내릴|떨어질|늘어날|줄어들|상승할|하락할|이어질) (?:것|전망|예정)|예상(?:됩|합)|예측(?:됩|합)|전망(?:됩|합)/;
+export const FORECAST = /(?:오를|내릴|떨어질|늘어날|줄어들|상승할|하락할|이어질) (?:것|전망|예정)|예상(?:됩|합)|예측(?:됩|합)|전망(?:됩|합)/;
 /** Models drop English or Chinese words into Korean text ("offset하여"). */
-const FOREIGN = /[A-Za-z\u4e00-\u9fff]/;
+export const FOREIGN = /[A-Za-z\u4e00-\u9fff]/;
 const HEDGED = /수 있|수도 있|(?<!반)면 |겠/;
 
 const SUBJECTS: [Subject[], RegExp][] = [

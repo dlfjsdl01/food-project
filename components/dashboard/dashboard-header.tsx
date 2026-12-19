@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 
 import { signOut } from "@/app/login/actions";
+import { AskLink } from "@/components/ask/ask-link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -75,12 +76,14 @@ export function DashboardHeader({ title, subtitle, date, latest, query }: { titl
         </Button>
         <div className="flex items-center gap-2 max-pc:hidden">
           <DateBox {...box} label="기준일" className="flex items-center gap-2" />
+          <AskLink className={cn(buttonVariants({ variant: "ghost" }), "font-semibold")}>질문하기</AskLink>
           {links({ variant: "ghost" })}
         </div>
       </div>
       <div id={menu} hidden={!open} className="pc:hidden">
         <div className="mb-3.5 grid gap-2.5 rounded-2xl bg-muted px-4 py-3.5">
           <DateBox {...box} label="다른 날짜 보기" className="grid gap-1.5" />
+          <AskLink className={cn(buttonVariants({ variant: "outline" }), "bg-card font-semibold")}>질문하기</AskLink>
           <div className="flex gap-2">{links({ variant: "outline", className: "flex-1 bg-card" })}</div>
         </div>
       </div>

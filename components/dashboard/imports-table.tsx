@@ -2,15 +2,17 @@
 
 import { useId, useState } from "react";
 
+import { ExplainedHead } from "@/components/ask/explained-head";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableFooter, TableHeader } from "@/components/ui/table";
+import type { Explanation } from "@/lib/ask/explain";
 import { fmt, importWeight } from "@/lib/dashboard/format";
 import type { DashboardView, FrozenCost, ImportRow } from "@/lib/dashboard/model";
 import { cn } from "@/lib/utils";
 
 import { ChangeReason } from "./change-reason";
 import { Cell, EmptyRow, Figure, Head, PC_ONLY, PHONE_LAST, Row, Second } from "./data-table";
-import { CardNote, ChangeText, FoldButton, SectionHead } from "./marks";
+import { CardNote, ChangeText, FoldButton } from "./marks";
 import { OptionSelect } from "./option-select";
 import { Section } from "./section-nav";
 import { type DashboardQuery, useDashboardUrl } from "./use-dashboard-url";
@@ -118,7 +120,7 @@ function FrozenCostCard({ cost }: { cost: FrozenCost }) {
   );
 }
 
-export function ImportsTable({ imports, query }: { imports: DashboardView["imports"]; query: DashboardQuery }) {
+export function ImportsTable({ imports, query, explanation }: { imports: DashboardView["imports"]; query: DashboardQuery; explanation: Explanation[] }) {
   const { go, pending } = useDashboardUrl(query);
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -127,7 +129,7 @@ export function ImportsTable({ imports, query }: { imports: DashboardView["impor
   const rowKey = (r: ImportRow) => `${r.country}|${r.hsCode}`;
   return (
     <Section id="imports">
-      <SectionHead title="한국 마늘 수입" description="관세청 통계입니다. 매달 15일쯤 지난달 자료가 나옵니다.">
+      <ExplainedHead section="imports" explanation={explanation} title="한국 마늘 수입" description="관세청 통계입니다. 매달 15일쯤 지난달 자료가 나옵니다.">
         {imports.selected ? (
           <div className="flex flex-wrap items-center gap-2">
             <OptionSelect
@@ -140,7 +142,7 @@ export function ImportsTable({ imports, query }: { imports: DashboardView["impor
             <OptionSelect label="수출국" options={countryOptions} value={imports.country} onChange={(v) => go({ country: v === "all" ? undefined : v })} className="bg-card font-semibold" />
           </div>
         ) : null}
-      </SectionHead>
+      </ExplainedHead>
       <div aria-busy={pending} className={cn("grid gap-3 transition-opacity", pending && "opacity-60")}>
         {imports.frozenCost ? (
           <div className={cn("grid gap-3", imports.frozenWhy && "pc:grid-cols-2")}>
