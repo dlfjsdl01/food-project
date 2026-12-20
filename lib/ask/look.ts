@@ -61,7 +61,7 @@ export async function look(desk: Desk, plan: Plan): Promise<Found> {
   const items = plan.items.flatMap((code) => itemOf(code) ?? []);
   switch (plan.kind) {
     case "not_garlic":
-      return say(desk, "refused", "마늘 자료만 갖고 있어 답할 수 없습니다.", "마늘 시세와 수입량, 중국 수급 자료에서 찾아 드릴 수 있습니다.", ["dear", "imp"]);
+      return say(desk, "refused", "마늘 자료만 다루므로 마늘 관련 질문에만 답합니다.", "마늘 시세와 수입량, 중국 수급 자료를 물어봐 주세요.", ["dear", "imp"]);
     case "not_kept":
       return say(desk, "refused", NOT_KEPT_SAYS[plan.kept], "중국 산지 값과 수입 통계, 국내 도·소매 값은 찾아 드릴 수 있습니다.", ["lyjx", "imp", "why"]);
     case "unclear":
@@ -123,7 +123,7 @@ function explain(desk: Desk, topic: string): Found {
   const late = topic === "late" ? desk.fixed.find((q) => q.key === "late") : null;
   const ready = late ?? desk.fixed.find((q) => q.key === topic);
   if (ready) return { kind: "said", status: "answered", answer: ready.answer };
-  if (topic === "late") return say(desk, "answered", "새로 나온 자료는 모두 들어와 있습니다.", "주말과 쉬는 날에는 새 값이 나오지 않아 그 전 값을 보여 드립니다.", ["src", "when"]);
+  if (topic === "late") return say(desk, "answered", "화면에서 대기 중인 자료는 없습니다.", "특정 날짜에 값이 없는 원인은 저장된 자료만으로 확인할 수 없습니다.", ["src", "when"]);
   const term = TERMS[topic];
   const found: Explanation | undefined = term && explanations(null)[term[0]].find((e) => e.term === term[1]);
   if (!found) return say(desk, "answered", "지금 있는 자료로는 답할 수 없습니다.", "자료가 들어오면 다시 물어봐 주세요.", ["src"]);
@@ -329,18 +329,26 @@ type Pair = { item: Item; then: DayPoint; now: DayPoint; latest: boolean };
  */
 async function pairs(desk: Desk, items: Item[], when: When): Promise<Pair[]> {
   const days = when.kind === "past" || when.kind === "ago" ? when.days : 7;
-  if (when.kind === "range") {
-    const span = asked(when, desk.input.date)!;
-    const all = await Promise.all(items.map((i) => i.load(desk.db, span.from < RECORD_START ? RECORD_START : span.from, span.to > desk.input.date ? desk.input.date : span.to)));
-    return items.flatMap((item, i) => (all[i].length > 1 ? [{ item, then: all[i][0], now: all[i].at(-1)!, latest: false }] : []));
-  }
-  const own = (await Promise.all(items.map(async (item) => ({ item, ...(await nowOf(desk, item, days + item.fresh)) })))).filter((o) => o.now);
-  const end = own.map((o) => o.now!.date).sort()[0];
-  return own.flatMap(({ item, points, now: last }) => {
-    const now = baseline(points, end, 0);
-    const then = now && baseline(points, now.date, days);
-    return now && then ? [{ item, then, now, latest: now.date === last!.date }] : [];
-  });
+  const series = await Promise.all(items.map(async (item) => {
+    if (when.kind === "range") {
+      const from = when.from < RECORD_START ? RECORD_START : when.from;
+      const to = when.to > desk.input.date ? desk.input.date : when.to;
+      const points = from <= to ? await item.load(desk.db, from, to) : [];
+      return { item, points, now: points.at(-1) };
+    }
+    return { item, ...(await nowOf(desk, item, days + item.fresh)) };
+  }));
+  if (!series.length || series.some((s) => !s.now)) return [];
+  const maps = series.map((s) => new Map(s.points.map((p) => [p.date, p])));
+  const common = series[0].points.filter((p) => maps.every((m) => m.has(p.date)));
+  const end = common.at(-1);
+  if (!end || (when.kind !== "range" && end.date < addDays(desk.input.date, -Math.max(...items.map((i) => i.fresh))))) return [];
+  const start = when.kind === "range" ? common[0] : baseline(common, end.date, days);
+  if (!start || start.date >= end.date) return [];
+  return series.map(({ item, now }, i) => ({
+    item, then: maps[i].get(start.date)!, now: maps[i].get(end.date)!,
+    latest: when.kind !== "range" && end.date === now?.date,
+  }));
 }
 
 function pairTable(rows: Pair[], title: string, days: number | null): Evidence {
@@ -363,7 +371,7 @@ function pairTable(rows: Pair[], title: string, days: number | null): Evidence {
 async function together(desk: Desk, items: Item[], when: When): Promise<Found> {
   if (when.kind === "day") return sideBySide(desk, items, [when]);
   const rows = await pairs(desk, items, when);
-  if (!rows.length) return noValues(desk, items[0], labelOf(when));
+  if (!rows.length) return say(desk, "answered", "같은 기간에 비교할 수 있는 자료가 부족합니다.", "각 항목에 값이 있는 공통 날짜를 두 개 이상 확인할 수 없습니다.", keysFor(items[0]));
   const days = when.kind === "past" || when.kind === "ago" ? when.days : 7;
   const ranged = when.kind === "range";
   const facts = rows.flatMap(({ item, then, now, latest }): Fact[] => [
@@ -468,7 +476,12 @@ async function why(desk: Desk, plan: Plan, items: Item[]): Promise<Found> {
   if (main.code.startsWith("at.")) add(main.code.replace("at.", "atkg."));
   else add("at.peeled");
   add(main.go?.section === "china" ? "fx.cny" : "cn.jinxiang.ybhj");
-  const rows = await pairs(desk, beside, when);
+  let rows = await pairs(desk, beside, when);
+  while (!rows.length && beside.length > Math.max(items.length, 1)) {
+    beside.pop();
+    rows = await pairs(desk, beside, when);
+  }
+  if (!rows.length && items.length > 1) return say(desk, "answered", "두 값의 변화 원인을 확인할 수 없습니다.", "같은 기간에 비교할 수 있는 자료가 부족합니다.", keysFor(main));
   const own = rows.find((r) => r.item === main);
   if (!own) return noValues(desk, main, labelOf(when));
   const words = rows
@@ -506,7 +519,7 @@ async function stand(desk: Desk, item: Item): Promise<Found> {
     keysFor(item),
     {
       title: `${item.name}, 지난 1년`,
-      sub: "값이 있는 날만 셌습니다",
+      sub: `${ymdShort(s.start)}~${ymdShort(s.now.date)} 중 값이 있는 ${s.days}일`,
       columns: [{ label: "구분" }, { label: "날짜" }, { label: unit(item) }],
       rows: [
         { cells: [c(`가장 ${wasHigh} 날`), c(ymdShort(s.high.date)), strong(num(item, s.high.value))] },
@@ -560,25 +573,28 @@ async function forecast(desk: Desk, items: Item[]): Promise<Found> {
   const rows: Evidence["rows"] = [];
   const words: string[] = [];
   const shown: Item[] = [];
-  for (const item of items.slice(0, 2)) {
+  const selected = items.slice(0, 2);
+  const shared = selected.length > 1 ? await pairs(desk, selected, { kind: "past", days: MONTH }) : [];
+  if (selected.length > 1 && !shared.length)
+    return say(desk, "refused", "앞으로의 값은 답해 드리지 않습니다.", "같은 기간에 두 값을 비교할 자료가 부족합니다.", keysFor(selected[0]));
+  for (const item of selected) {
     const { points, now } = await nowOf(desk, item, 365);
     if (!now) continue;
     shown.push(item);
     const name = (note: string) => c(items.length > 1 ? item.name : note, items.length > 1 ? { note } : {});
     const add = (label: string, then: DayPoint | null, end: DayPoint | null, hit: boolean) =>
       rows.push({ cells: [name(label), then ? c(num(item, then.value), { note: ymdShort(then.date) }) : NONE, then && end ? strong(num(item, end.value), { note: ymdShort(end.date), change: moved(end.value, then.value) ?? undefined }) : NONE], hit });
-    const recent = baseline(points, now.date, MONTH);
-    add("최근 한 달", recent, now, false);
-    const start = baseline(points, now.date, 365);
-    const end = start && baseline(points, addDays(now.date, MONTH - 365), 0);
+    const common = shared.find((r) => r.item === item);
+    const last = common?.now ?? now;
+    const recent = common?.then ?? baseline(points, last.date, MONTH);
+    add("최근 한 달", recent, last, false);
+    const start = baseline(points, last.date, 365);
+    const end = start && baseline(points, addDays(last.date, MONTH - 365), 0);
     const lastYear = start && end && end.date > start.date ? { start, end } : null;
     add("작년 같은 때부터 한 달", lastYear?.start ?? null, lastYear?.end ?? null, true);
-    if (lastYear) {
-      const ch = moved(lastYear.end.value, lastYear.start.value)!;
-      words.push(`${item.name}${topicParticle(item.name)} 작년 ${md(lastYear.start.date)}부터 한 달 동안 ${ch.dir === "flat" ? "거의 그대로였습니다" : `${pctOf(ch)} ${did(ch.dir)}습니다`}.`);
-    } else if (recent) {
-      const ch = moved(now.value, recent.value)!;
-      words.push(`${item.name}${topicParticle(item.name)} 작년 같은 때의 자료가 없고, 최근 한 달 동안 ${ch.dir === "flat" ? "거의 그대로였습니다" : `${pctOf(ch)} ${did(ch.dir)}습니다`}.`);
+    if (recent) {
+      const change = moved(last.value, recent.value);
+      if (change) words.push(`${item.name}${topicParticle(item.name)} ${ymdShort(recent.date)}부터 ${ymdShort(last.date)}까지 ${change.dir === "flat" ? "거의 그대로였습니다" : `${pctOf(change)} ${did(change.dir)}습니다`}.`);
     }
   }
   const first = "앞으로의 값은 답해 드리지 않습니다.";
@@ -586,7 +602,7 @@ async function forecast(desk: Desk, items: Item[]): Promise<Found> {
   return say(desk, "refused", first, `${words.join(" ")} 올해도 같다는 뜻은 아닙니다.`.trim(), keysFor(shown[0]), {
     title: shown.map((i) => i.name).join(", "),
     sub: [...new Set(shown.map(unit))].join(", "),
-    columns: [{ label: "때" }, { label: "처음" }, { label: "한 달 뒤" }],
+    columns: [{ label: "때" }, { label: "처음" }, { label: "마지막" }],
     rows,
     source: [...new Set(shown.map((i) => i.source))].join(", "),
     go: shown[0].go,

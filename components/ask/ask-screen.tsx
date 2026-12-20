@@ -111,6 +111,7 @@ export function AskScreen({ fixed, open, history, limit: limited, free }: { fixe
         else if (line.type === "done") {
           ended = true;
           update({ stage: "done", answer: line.answer, about: { id } });
+          if (line.status === "exhausted") setLimit("ai");
           remember(q, line.answer);
           setAsked((list) => [{ id, question: q, asked_at: new Date().toISOString(), answer: line.answer, feedback: null }, ...list].slice(0, HISTORY_SHOWN));
         } else if (line.type === "limit" || line.status === "exhausted") {
@@ -272,7 +273,7 @@ export function AskScreen({ fixed, open, history, limit: limited, free }: { fixe
                       자판의 마이크를 누르고 말씀하셔도 됩니다.
                       <br />
                     </span>
-                    회사 매입가나 거래처 이름은 적지 말아 주세요.
+                    질문과 직전 두 번의 문답은 Cloudflare로 전송됩니다. 회사 매입가나 거래처 이름은 적지 말아 주세요.
                   </p>
                   <Button type="submit" disabled={busy} className="h-12.5 w-full text-lg font-semibold max-pc:mt-2.5 pc:w-auto pc:min-w-35">
                     물어보기

@@ -85,7 +85,8 @@ describe("whether 깐마늘 is dear", () => {
     expect(say(1001.5 + 98).first).toBe("지난 1년 가운데 중간쯤입니다.");
     expect(say(1001.5 + 49).first).toBe("지난 1년 가운데 중간쯤입니다.");
     expect(say(1001.5 + 48).first).toBe("지난 1년 가운데 싼 편입니다.");
-    expect(say(1001.5 + 99).rest).toBe("거래가 있던 150일 가운데 지금보다 쌌던 날이 100일, 비쌌던 날이 49일입니다.");
+    expect(say(1001.5 + 99).rest).toContain("저장된 자료는");
+    expect(say(1001.5 + 99).rest).toContain("거래가 있던 150일 가운데 지금보다 쌌던 날이 100일, 비쌌던 날이 49일입니다.");
   });
   it("is not asked with under 150 days of prices", () => {
     expect(find(ask(dashboard(), year(149, 1000)), "dear")).toBeUndefined();
@@ -121,7 +122,7 @@ describe("late sources", () => {
       ["12월 16일(수)", "기다리고 있습니다"],
       ["12월 17일(목)", "기다리고 있습니다"],
     ]);
-    expect(text(q.answer)).toContain("자동으로 채워집니다");
+    expect(text(q.answer)).toContain("자동으로 다시 조회합니다");
     expect(text(q.answer)).not.toMatch(/고장|점검|멈췄|오류/);
   });
   it("leaves out the question about waiting values when everything is in", () => {

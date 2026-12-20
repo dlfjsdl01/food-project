@@ -54,6 +54,24 @@ export function parseWhen(code: string, today: string): When | null {
   return { kind: "range", from, to, label: isMonth(a) && isMonth(b) ? `${ymLabel(a)}–${ymLabel(b)}` : `${ymd(from)}–${a.slice(0, 4) === b.slice(0, 4) ? md(to) : ymd(to)}` };
 }
 
+/** Prefer a single explicit calendar month or day to a guessed offset. */
+export function calendarPeriod(question: string, today: string): When | null {
+  const q = question.replace(/\s+/g, "");
+  if (/부터|까지|대비|비교|전년|전월|지난주|이번주|이맘때|최근|분기|개월|월(?:초|말|중순|초순|하순|마다|별|간|전|후|이후|이전|첫|둘|셋|넷|다섯|마지막|\d)|\d+일|주차/.test(q)) return null;
+  const mentions = [...q.matchAll(/어제|그제|그저께|지난달|저번달|이번달|다음달|(?<!\d)(?:\d{4}년|재작년|작년|지난해|올해)?(?:1[0-2]|0?[1-9])월/g)];
+  if (mentions.length !== 1) return null;
+  const token = mentions[0][0];
+  if (/작년|지난해|올해|\d{4}년|\d+월/.test(q.replace(token, ""))) return null;
+  if (/어제|그제|그저께/.test(token)) return { kind: "day", date: addDays(today, token === "어제" ? -1 : -2) };
+  if (token.endsWith("달")) return parseWhen(addMonths(monthOf(today), token === "이번달" ? 0 : token === "다음달" ? 1 : -1), today);
+  const [, y, m] = token.match(/^(.*?)(\d{1,2})월$/)!;
+  let year = Number(today.slice(0, 4));
+  if (y === "재작년") year -= 2;
+  else if (y === "작년" || y === "지난해" || (!y && Number(m) > Number(today.slice(5, 7)))) year--;
+  else if (/^\d/.test(y)) year = Number(y.slice(0, 4));
+  return parseWhen(year + "-" + m.padStart(2, "0"), today);
+}
+
 /** The months a period covers, for figures that come by the month. `shown` is the last confirmed one. */
 export function monthsOf(when: When, shown: string): { from: string; to: string } {
   if (when.kind === "latest") return { from: shown, to: shown };

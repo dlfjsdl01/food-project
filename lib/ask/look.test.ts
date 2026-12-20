@@ -43,6 +43,24 @@ describe("a day's value", () => {
   });
 });
 
+describe("달력에 명시된 기간", () => {
+  const read = (q: string, today = "2026-12-18") =>
+    readPlan('{"kind":"value","items":["cn.jinxiang.ybhj"],"when":["ago:396"]}', today, q)?.when[0];
+  it("한 달을 임의의 하루로 바꾸지 않는다", () => {
+    expect(read("작년 9월 진샹 가격")).toMatchObject({ kind: "range", from: "2025-09-01", to: "2025-09-30" });
+    expect(read("지난해 2월 시세", "2025-01-01")).toMatchObject({ to: "2024-02-29" });
+    expect(read("어제 환율", "2026-01-01")).toEqual({ kind: "day", date: "2025-12-31" });
+    expect(read("지난달 가격", "2026-01-04")).toMatchObject({ from: "2025-12-01" });
+    expect(read("3월 둘째 주")).toMatchObject({ kind: "ago" });
+    expect(read("작년 9월과 올해 9월")).toMatchObject({ kind: "ago" });
+  });
+  it("시세 비교는 같은 날의 값만 쓴다", async () => {
+    const f = await ask({ kind: "value", items: ["cn.jinxiang.ybhj", "at.peeled"], when: ["2026-12"] });
+    expect(rows(f)).toHaveLength(2);
+    expect(table(f)?.sub).toContain("12월 15일");
+  });
+});
+
 describe("a period", () => {
   it("leaves out a partly collected day", async () => {
     const f = await ask({ kind: "value", items: ["at.peeled"], when: ["2026"], rank: "high" });
@@ -141,7 +159,7 @@ describe("what is not answered", () => {
   });
   it.each([
     [{ kind: "value", items: ["at.peeled"], when: ["2023-11-03"] }, "2023년 11월 3일(금)의 자료는 없습니다. 2024년 1월 1일부터의 자료를 모아 두었습니다."],
-    [{ kind: "not_garlic" }, "마늘 자료만 갖고 있어 답할 수 없습니다."],
+    [{ kind: "not_garlic" }, "마늘 자료만 다루므로 마늘 관련 질문에만 답합니다."],
     [{ kind: "not_kept", missing: "customer" }, "거래처 자료는 이 서비스에 저장하지 않아"],
     [{ kind: "not_garlic", missing: "company_stock" }, "이 서비스에 저장하지 않아"],
     [{ kind: "unclear" }, "무엇을 찾으시는지 알아듣지 못했습니다."],
@@ -209,6 +227,10 @@ describe("from question to answer", () => {
   });
   it("shows the table alone when the AI stops answering half way", async () => {
     expect((await run(PLAN, new AiError("unavailable", "x"))).out.at(-1)).toMatchObject({ status: "plain" });
+  });
+  it("작성 중 한도를 다 쓰면 근거를 남기고 추가 호출을 멈춘다", async () => {
+    const { out } = await run(PLAN, new AiError("exhausted", "limit"));
+    expect(out.at(-1)).toMatchObject({ type: "done", status: "exhausted", answer: { by: "none", evidence: expect.anything() } });
   });
   it("says so when the AI does not answer, or its free daily use is gone", async () => {
     expect((await run(new AiError("unavailable", "x"))).out).toEqual([{ type: "stopped", status: "failed" }]);

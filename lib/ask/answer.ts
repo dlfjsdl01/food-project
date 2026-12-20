@@ -20,7 +20,7 @@ export type Progress =
   | { type: "find" }
   /** The rows are in; only the sentences are still to come. */
   | { type: "write"; evidence: Evidence }
-  | { type: "done"; status: "answered" | "refused" | "plain" | "unclear"; answer: Answer }
+  | { type: "done"; status: "answered" | "refused" | "plain" | "unclear" | "exhausted"; answer: Answer }
   | { type: "stopped"; status: "failed" | "exhausted" };
 
 export const PLAIN = { first: "자료는 찾았지만 문장으로 쓰지 못했습니다.", rest: "찾은 값은 아래 표와 같습니다." };
@@ -64,6 +64,10 @@ export async function* answer(ask: Ask, opening: Promise<Desk>, question: string
       try {
         text = tidy(await ask(writeMessages(question, facts, retry), { maxTokens: WRITE_TOKENS, signal }));
       } catch (e) {
+        if (e instanceof AiError && e.reason === "exhausted") {
+          yield { type: "done", status: "exhausted", answer: { ...PLAIN, evidence, next, by: "none" } };
+          return;
+        }
         // the rows are already worth showing
         report(e);
         break;
@@ -87,9 +91,9 @@ export async function* answer(ask: Ask, opening: Promise<Desk>, question: string
 async function pick(ask: Ask, question: string, turns: Turn[], today: string, signal?: AbortSignal): Promise<Plan | null> {
   const messages = planMessages(question, turns, today);
   const reply = await ask(messages, { maxTokens: PLAN_TOKENS, signal });
-  const plan = readPlan(reply, today);
+  const plan = readPlan(reply, today, question);
   if (plan) return plan;
-  return readPlan(await ask([...messages, { role: "assistant", content: reply }, { role: "user", content: PLAN_AGAIN }], { maxTokens: PLAN_TOKENS, signal }), today);
+  return readPlan(await ask([...messages, { role: "assistant", content: reply }, { role: "user", content: PLAN_AGAIN }], { maxTokens: PLAN_TOKENS, signal }), today, question);
 }
 
 /** Never the question: only what kind of trouble it was. */

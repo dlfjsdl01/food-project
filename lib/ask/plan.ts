@@ -7,7 +7,7 @@ import { COUNTRY_CODES } from "@/supabase/functions/_shared/countries.ts";
 import { addDays } from "@/supabase/functions/_shared/kst.ts";
 
 import { ITEM_GUIDE, itemOf } from "./items";
-import { type When, parseWhen } from "./when";
+import { calendarPeriod, type When, parseWhen } from "./when";
 
 export const KINDS = ["value", "standing", "why", "imports", "supply", "explain", "buy", "forecast", "not_kept", "not_garlic", "unclear"] as const;
 
@@ -112,7 +112,7 @@ const one = <T extends string>(v: unknown, of: readonly T[]): T | null => (of.in
 const list = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).filter((x): x is string => typeof x === "string").slice(0, 3);
 
 /** The plan in a model's reply, or null when there is none that can be used. */
-export function readPlan(reply: string, today: string): Plan | null {
+export function readPlan(reply: string, today: string, question = ""): Plan | null {
   const json = reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1);
   let raw: Record<string, unknown>;
   try {
@@ -120,9 +120,11 @@ export function readPlan(reply: string, today: string): Plan | null {
   } catch {
     return null;
   }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   let kind = one(raw.kind, KINDS);
   if (!kind) return null;
-  const when = list(raw.when).map((code) => parseWhen(code, today));
+  const specified = kind === "value" || kind === "imports" || kind === "why" ? calendarPeriod(question, today) : null;
+  const when = specified ? [specified] : list(raw.when).map((code) => parseWhen(code, today));
   if (when.includes(null)) return null;
   const items = list(raw.items).filter((c) => itemOf(c) || c === "imports");
   if (kind === "value" && items.length && items.every((c) => c === "imports")) kind = "imports";

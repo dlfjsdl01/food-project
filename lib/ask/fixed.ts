@@ -64,7 +64,7 @@ export function standing(points: Point[]) {
   const dearer = year.filter((p) => p.value > now.value).length;
   const middle = n % 2 ? sorted[(n - 1) / 2].value : (sorted[n / 2 - 1].value + sorted[n / 2].value) / 2;
   const third = Math.floor((cheaper * 3) / n);
-  return { now, days: n, cheaper, dearer, middle, low: sorted[0], high: sorted[n - 1], word: n < STANDING_DAYS ? null : (["싼 편", "중간쯤", "비싼 편"] as const)[third] };
+  return { now, start: year[0].date, days: n, cheaper, dearer, middle, low: sorted[0], high: sorted[n - 1], word: n < STANDING_DAYS ? null : (["싼 편", "중간쯤", "비싼 편"] as const)[third] };
 }
 
 type Moves = Pick<Draft, "first" | "rest" | "evidence"> & { dir: "up" | "down" | "flat" };
@@ -143,7 +143,7 @@ function lateDraft({ source, last, missing }: LateSource): Draft {
     group: "지금 값",
     q,
     first: last ? `${name}의 평일 ${missing.length}일 치가 아직 들어오지 않았습니다.` : `최근 한 달 동안 받은 ${name}${source === "china" ? "가" : source === "kamis" ? "이" : "가"} 없습니다.`,
-    rest: `${last ? `마지막으로 받은 ${md(last)} 값을 보여 드리고 있습니다. ` : ""}늦어지는 까닭은 저장한 자료로는 알 수 없습니다. 새 자료가 올라오면 빠진 날까지 자동으로 채워집니다.`,
+    rest: `${last ? `마지막으로 받은 ${md(last)} 값을 보여 드리고 있습니다. ` : ""}늦어지는 까닭은 저장한 자료로는 알 수 없습니다. 누락 후보는 자동으로 다시 조회합니다.`,
     evidence: {
       title: name,
       sub: "받은 날과 상태",
@@ -196,10 +196,10 @@ export function fixedQuestions(input: DashboardInput, view: DashboardView, extra
       group: "지금 값",
       q: "지금 깐마늘 도매가는 비싼 편인가요?",
       first: `지난 1년 가운데 ${place.word}입니다.`,
-      rest: `거래가 있던 ${place.days}일 가운데 지금보다 쌌던 날이 ${place.cheaper}일, 비쌌던 날이 ${place.dearer}일${same ? `, 같았던 날이 ${same}일` : ""}입니다.`,
+      rest: `저장된 자료는 ${ymd(place.start)}부터 ${ymd(place.now.date)}까지입니다. 거래가 있던 ${place.days}일 가운데 지금보다 쌌던 날이 ${place.cheaper}일, 비쌌던 날이 ${place.dearer}일${same ? `, 같았던 날이 ${same}일` : ""}입니다.`,
       evidence: {
         title: "국산 깐마늘 도매가, 지난 1년",
-        sub: "1kg 값",
+        sub: `${ymdShort(place.start)}~${ymdShort(place.now.date)} 중 마감된 거래일 ${place.days}일, 1kg 값`,
         columns: [{ label: "구분" }, { label: "날짜" }, { label: "원/kg" }],
         rows: [
           { cells: [c("가장 비쌌던 날"), c(ymdShort(place.high.date)), figure(fmt(place.high.value))] },
@@ -221,11 +221,11 @@ export function fixedQuestions(input: DashboardInput, view: DashboardView, extra
       group: "지금 값",
       q: `왜 어떤 값은 ${daily ? daily.replace(/ 값$/, "") : (view.waiting[0].shown.match(/\d+월/)?.[0] ?? "지난")} 것인가요?`,
       first: `${view.waiting.length}가지 값이 새 자료를 기다리고 있습니다.`,
-      rest: "올리는 곳마다 시각이 달라 하루 이틀 늦게 나오는 날이 있습니다. 새 자료가 올라오면 자동으로 바뀝니다.",
+      rest: "표에 자료별 마지막 기준일을 적었습니다. 날짜가 없는 항목은 최근 자료가 없습니다. 지연 원인은 저장된 자료로 확인할 수 없습니다.",
       evidence: {
         title: "아직 기다리는 자료",
-        sub: "지금 보여 드리는 날짜와 까닭",
-        columns: [{ label: "자료" }, { label: "까닭", text: true }],
+        sub: "자료별 마지막 기준일과 수집 상태",
+        columns: [{ label: "자료" }, { label: "수집 상태", text: true }],
         rows: view.waiting.map((w) => ({ cells: [c(w.name, { note: w.shown }), c(w.reason)] })),
         source: "자료 상태",
       },
