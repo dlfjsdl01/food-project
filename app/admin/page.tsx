@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CollectorJobs, type CollectorJob } from "@/components/admin/collector-jobs";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "수집 상태 · 마늘 모니터링 시스템" };
@@ -19,18 +18,9 @@ type StatusRow = {
   running_count: number;
   failed_count: number;
 };
-type JobRow = {
-  source: string;
-  status: "pending" | "running" | "failed";
-  attempts: number;
-  run_after: string;
-  updated_at: string;
-  target: string;
-  reason: string | null;
-};
 type Snapshot = {
   sources: StatusRow[];
-  jobs: JobRow[];
+  jobs: CollectorJob[];
   gaps: { label: string; days: string[] }[];
   kamis_last: (string | null)[];
   specs: number;
@@ -64,14 +54,14 @@ export default async function AdminPage() {
   const snapshot = data as Snapshot;
   const failed = snapshot.sources.reduce((sum, row) => sum + row.failed_count, 0);
   return (
-    <main className="mx-auto grid max-w-[1168px] gap-5 px-4 py-6 text-base sm:px-6">
+    <main className="mx-auto grid max-w-[1168px] grid-cols-1 gap-5 px-4 py-6 text-base [overflow-wrap:anywhere] sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-muted-foreground">마늘 모니터링 시스템</p>
           <h1 className="text-xl font-bold">수집 관리자</h1>
         </div>
         <Link href="/news?manage=1" className="inline-flex min-h-11 items-center font-semibold text-line-now underline">뉴스 등록·수집 상태</Link>
-        <Link href="/" className="inline-flex h-11 items-center underline underline-offset-4">아침 화면으로</Link>
+        <Link href="/" className="inline-flex min-h-11 items-center underline underline-offset-4">아침 화면으로</Link>
       </header>
       {failed > 0 && (
         <div role="status" className="rounded-lg border border-destructive p-4">
@@ -79,11 +69,11 @@ export default async function AdminPage() {
           <p>대기 시간이 끝나면 정기 수집 때 순차적으로 다시 등록합니다.</p>
         </div>
       )}
-      <div className="grid gap-4 pc:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 pc:grid-cols-3">
         {snapshot.sources.map((row) => (
           <Card key={row.source} size="sm">
             <CardHeader><CardTitle>{row.name}</CardTitle></CardHeader>
-            <CardContent className="grid gap-2 tabular-nums">
+            <CardContent className="grid min-w-0 grid-cols-1 gap-2 tabular-nums">
               <p>최근 가격 <strong className="text-xl">{row.latest_date ?? "기록 없음"}</strong></p>
               <p>{coverage[row.source]} {row.last_coverage ?? "기록 없음"}</p>
               <p>대기 {row.pending_count} · 수집 중 {row.running_count} · 실패 {row.failed_count}</p>
@@ -100,14 +90,14 @@ export default async function AdminPage() {
       </div>
       <Card>
         <CardHeader><CardTitle>누락·미공시 후보</CardTitle></CardHeader>
-        <CardContent className="grid gap-2">
+        <CardContent className="grid min-w-0 grid-cols-1 gap-2">
           <p className="text-sm text-muted-foreground">
             2024년 1월 1일부터 어제까지 비교합니다. KAMIS는 다른 마늘 가격이 조사된 날과 비교합니다.
             휴장, 계절 미공시, 원문 미게시도 포함될 수 있습니다.
           </p>
           {!snapshot.gaps.length && <p>해당 기간에 확인된 공백이 없습니다.</p>}
           {snapshot.gaps.map(({ label, days }) => (
-            <details key={label} className="border-t">
+            <details key={label} className="min-w-0 border-t">
               <summary className="cursor-pointer py-3 font-semibold">{label} · {days.length}일</summary>
               <p className="pb-3 text-sm tabular-nums">{ranges(days).reverse().join(", ")}</p>
             </details>
@@ -116,28 +106,9 @@ export default async function AdminPage() {
       </Card>
       <Card>
         <CardHeader><CardTitle>수집·재시도 현황</CardTitle></CardHeader>
-        <CardContent className="grid gap-3">
+        <CardContent className="grid min-w-0 grid-cols-1 gap-3">
           <p className="text-sm text-muted-foreground">최근 변경된 미완료 작업 100건까지 표시합니다. 시각은 한국 시간이며 재등록 가능 시각은 실제 실행 시각과 다를 수 있습니다.</p>
-          <Table>
-            <TableHeader><TableRow>
-              {["원천", "대상", "상태", "원인", "시도", "다음 실행 가능 시각"].map((label) => <TableHead key={label}>{label}</TableHead>)}
-            </TableRow></TableHeader>
-            <TableBody>
-              {!snapshot.jobs.length && <TableRow><TableCell colSpan={6}>대기 중인 작업이 없습니다.</TableCell></TableRow>}
-              {snapshot.jobs.map((job, i) => (
-                <TableRow key={job.source + job.updated_at + i}>
-                  <TableCell>{labels[job.source] ?? job.source}</TableCell>
-                  <TableCell>{job.target?.replace("wholesale", "도매").replace("retail", "소매") ?? "—"}</TableCell>
-                  <TableCell><Badge variant={job.status === "failed" ? "destructive" : "outline"}>
-                    {job.status === "failed" ? "재등록 대상" : job.status === "running" ? "수집 중" : "대기"}
-                  </Badge></TableCell>
-                  <TableCell>{job.reason ?? "—"}</TableCell>
-                  <TableCell>{job.attempts}/6</TableCell>
-                  <TableCell>{job.status === "running" ? "—" : kst.format(new Date(job.run_after))}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <CollectorJobs jobs={snapshot.jobs} labels={labels} formatRunAfter={(value) => kst.format(new Date(value))} />
         </CardContent>
       </Card>
     </main>

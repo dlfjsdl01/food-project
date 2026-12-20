@@ -6,11 +6,11 @@ import { todayKst } from "@/lib/supply-news/model";
 
 export function SourceLinks({ group }: { group: Group }) {
   return (
-    <div className="flex flex-wrap gap-x-4">
+    <div className="flex min-w-0 max-w-full flex-wrap gap-x-4 [overflow-wrap:anywhere]">
       {group.links.map((story, i) => (
         <a
           key={story.id}
-          className="inline-flex min-h-11 items-center text-sm font-medium text-line-now underline underline-offset-4"
+          className="inline-flex min-h-11 max-w-full min-w-0 items-center text-sm font-medium text-line-now underline underline-offset-4"
           href={story.canonical_url}
           target="_blank"
           rel="noopener noreferrer"
@@ -28,12 +28,12 @@ export function SourceLinks({ group }: { group: Group }) {
 export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
   const { overseas: b, date } = news;
   return (
-    <section aria-label="해외 마늘 시장 브리핑" className="grid gap-2 rounded-lg border border-line-now/25 bg-line-now/5 p-4">
+    <section aria-label="해외 마늘 시장 브리핑" className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border border-line-now/25 bg-line-now/5 p-4 [overflow-wrap:anywhere]">
       <h3 className="text-lg font-bold">{date === todayKst() ? "오늘의" : date} 해외 마늘 시장 브리핑</h3>
       <p className="text-sm text-muted-foreground">{date} 기준 · 당일 기사 {b.today}건 · 최근 7일 {b.count}건</p>
       {!b.count && <p>최근 7일간 새로 발표된 해외 소식이 없습니다.</p>}
       {b.stories.map(g => (
-        <article className="grid gap-1 border-t pt-2" key={g.lead.id}>
+        <article className="grid min-w-0 grid-cols-1 gap-1 border-t pt-2" key={g.lead.id}>
           <strong>{g.lead.country} · {g.lead.category} · {g.lead.stage}</strong>
           <p>{g.lead.summary_lines?.[0] ?? g.name}</p>
           {g.lead.market_impact && <p className="text-sm">시장 영향 추정 · {g.lead.market_impact}</p>}
@@ -63,11 +63,11 @@ export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
 
 export function Digests({ news }: { news: NonNullable<MorningNews> }) {
   return (
-    <div className="divide-y rounded-lg bg-muted/55 px-3">
+    <div className="min-w-0 divide-y rounded-lg bg-muted/55 px-3 [overflow-wrap:anywhere]">
       {[news.daily, news.weekly].map((brief, i) => (
         <details key={i} open={i === 1 || undefined} className="py-1">
           <summary className="min-h-11 cursor-pointer content-center font-semibold">{i ? "최근 7일" : "하루"} · {brief.title}</summary>
-          <div className="grid gap-2 pb-3 text-sm">
+          <div className="grid min-w-0 grid-cols-1 gap-2 pb-3 text-sm">
             <p className="text-muted-foreground">
               {i ? weekStart(news.date) + " ~ " : ""}
               {news.date} · {brief.ai ? "AI가 주제 선정 · 수치 자동 집계" : "자동 집계"}

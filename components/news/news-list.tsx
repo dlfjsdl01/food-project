@@ -4,13 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { categories, countries, type Group, labels, stages, type Story, todayKst } from "@/lib/supply-news/model";
 import { StorySummary } from "./story-summary";
+import { DateField } from "./date-field";
 
-export const fieldClass = "min-h-11 w-full min-w-0 rounded-md border bg-card px-3 text-base";
+export { DateField };
+
+export const fieldClass = "min-h-11 w-full max-w-full min-w-0 rounded-md border bg-card px-3 text-base";
 export function Choice(
-  { name, title, value, options, all }: { name: string; title: string; value?: string; options: readonly string[]; all?: boolean },
+  { name, title, value, options, all, wide }: { name: string; title: string; value?: string; options: readonly string[]; all?: boolean; wide?: boolean },
 ) {
   return (
-    <label className="grid min-w-0 gap-1 text-sm">
+    <label className={wide ? "col-span-full grid min-w-0 grid-cols-1 gap-1 text-sm sm:col-span-1" : "grid min-w-0 grid-cols-1 gap-1 text-sm"}>
       {title}
       <select className={fieldClass} name={name} defaultValue={value}>
         {all && <option value="">전체</option>}
@@ -22,17 +25,17 @@ export function Choice(
 
 export function Editor({ item, note }: { item?: Story; note?: string }) {
   return (
-    <details className="border-t">
+    <details className="min-w-0 border-t">
       <summary className="min-h-11 cursor-pointer content-center font-semibold text-line-now">
         {item ? "상태·분류·비공개 메모 수정" : "＋ 원문 링크 직접 등록"}
       </summary>
-      <form action={reviewNews} className="grid gap-3 py-3 text-sm sm:grid-cols-2">
+      <form action={reviewNews} className="grid min-w-0 grid-cols-1 gap-3 py-3 text-sm sm:grid-cols-2">
         {item ? <input type="hidden" name="id" value={item.id} /> : (
           <>
-            <label className="sm:col-span-2">
+            <label className="min-w-0 sm:col-span-2">
               소식 제목 · 직접 작성<input className={fieldClass} name="title" required maxLength={300} />
             </label>
-            <label className="sm:col-span-2">
+            <label className="min-w-0 sm:col-span-2">
               원문 주소 · https만 지원<input
                 className={fieldClass}
                 name="url"
@@ -43,14 +46,12 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
               />
             </label>
             <Choice name="country" title="국가" options={countries} />
-            <label>
-              원문 발표일<input className={fieldClass} name="published_at" required type="date" max={todayKst()} />
-            </label>
+            <DateField label="원문 발표일" name="published_at" required max={todayKst()} />
           </>
         )}
         <Choice name="category" title="주제" value={item?.category} options={categories} />
         <Choice name="stage" title="진행 단계" value={item?.stage ?? "보도"} options={stages} />
-        <label className="sm:col-span-2">
+        <label className="min-w-0 sm:col-span-2">
           같은 사건 묶기 · 국가와 단계가 같은 기사에 동일한 이름 입력
           <input className={fieldClass} name="event_name" defaultValue={item?.event_name ?? ""} maxLength={100} />
         </label>
@@ -59,32 +60,32 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
             <label className="inline-flex min-h-11 items-center gap-2 sm:col-span-2">
               <input type="checkbox" name="edit_translation" value="1" />번역·요약 수정 내용도 저장
             </label>
-            <label className="sm:col-span-2">
+            <label className="min-w-0 sm:col-span-2">
               한글 제목 · AI 결과를 검토해 수정할 수 있습니다
               <input className={fieldClass} name="translated_title" defaultValue={item.translated_title ?? ""} maxLength={300} />
             </label>
-            <label className="sm:col-span-2">
+            <label className="min-w-0 sm:col-span-2">
               핵심 단락 한글 번역
               <textarea name="excerpt" className={fieldClass + " py-2"} rows={3} maxLength={1300} defaultValue={item.translated_excerpt ?? ""} />
             </label>
-            <label>
+            <label className="min-w-0">
               3줄 본문 요약 · 한 줄에 하나씩
               <textarea className={fieldClass + " py-2"} name="summary_lines" defaultValue={item.summary_lines?.join("\n") ?? ""} rows={4} />
             </label>
-            <label>
+            <label className="min-w-0">
               기사에 나온 수치 · 한 줄에 하나씩
               <textarea className={fieldClass + " py-2"} name="numeric_facts" defaultValue={item.numeric_facts?.join("\n") ?? ""} rows={4} />
             </label>
-            <label className="sm:col-span-2">
+            <label className="min-w-0 sm:col-span-2">
               시장 영향 · 가능성을 조건부로 작성
               <textarea className={fieldClass + " py-2"} name="market_impact" defaultValue={item.market_impact ?? ""} maxLength={220} rows={3} />
             </label>
           </>
         )}
-        <label className="sm:col-span-2">
+        <label className="min-w-0 sm:col-span-2">
           관리자 전용 메모<textarea className={fieldClass + " py-2"} name="note" defaultValue={note} maxLength={800} />
         </label>
-        <label>
+        <label className="min-w-0">
           공개 상태<select name="status" className={fieldClass} defaultValue={item?.status ?? "reviewing"}>
             {Object.entries(labels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
@@ -97,24 +98,24 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
 
 export function NewsList({ groups, favorites, notes }: { groups: Group[]; favorites: Set<string>; notes: Map<string, string> | null }) {
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       {groups.map((group) => {
         const item = group.lead;
         const id = group.links.find((g) => favorites.has(g.id))?.id ?? item.id;
         const starred = favorites.has(id);
         return (
-          <Card className="gap-2 px-5 py-4" key={item.id}>
-            <div className="flex items-start justify-between gap-2">
+          <Card className="min-w-0 gap-2 px-4 py-4 sm:px-5" key={item.id}>
+            <div className="flex min-w-0 items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-sm text-muted-foreground">
+                <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                   {item.published_at} · {item.country} · {item.category} ·{" "}
                   <span className="font-semibold text-line-now">{item.stage}</span>
                   {notes && " · " + labels[item.status]}
                 </p>
-                <h2 className="mt-1 text-lg font-semibold break-words">{notes ? item.translated_title || item.title : group.name}</h2>
+                <h2 className="mt-1 text-lg font-semibold [overflow-wrap:anywhere]">{notes ? item.translated_title || item.title : group.name}</h2>
               </div>
               {item.status === "published" && (
-                <form action={toggleNewsFavorite}>
+                <form className="shrink-0" action={toggleNewsFavorite}>
                   <input type="hidden" name="news_id" value={id} />
                   <input type="hidden" name="remove" value={starred ? "1" : "0"} />
                   <Button

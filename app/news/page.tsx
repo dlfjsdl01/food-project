@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Digests, OverseasBrief } from "@/components/dashboard/period-summary";
-import { Choice, Editor, fieldClass, NewsList } from "@/components/news/news-list";
+import { Choice, DateField, Editor, fieldClass, NewsList } from "@/components/news/news-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { categories, countries, dateOk, groupStories, stages, type Story, todayKst } from "@/lib/supply-news/model";
@@ -74,7 +74,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
     return "/news?" + params;
   };
   return (
-    <main className="mx-auto grid max-w-[920px] gap-4 px-4 py-5 text-base sm:px-6">
+    <main className="mx-auto grid max-w-[920px] grid-cols-1 gap-4 px-4 py-5 text-base [overflow-wrap:anywhere] sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/" className="inline-flex min-h-11 items-center text-sm underline">‹ 아침 화면으로</Link>
@@ -89,12 +89,12 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
       {Object.hasOwn(messages, val("result")) && <p role="status">{messages[val("result")]}</p>}
       {manage
         ? (
-          <Card className="gap-3 p-4">
+          <Card className="min-w-0 gap-3 p-4">
             <h2 className="font-semibold">자동 수집 · 한국 시간 06시, 13시, 18시부터 순차 확인</h2>
             {!brief || brief.statusError ? <p>수집 상태를 읽을 수 없습니다.</p> : feeds.map((feed) => {
               const s = brief.states.find((f) => f.id === feed.key);
               return (
-                <div className="flex flex-wrap justify-between gap-1 border-t pt-2 text-sm" key={feed.key}>
+                <div className="flex min-w-0 flex-wrap justify-between gap-1 border-t pt-2 text-sm [overflow-wrap:anywhere]" key={feed.key}>
                   <a
                     href={feed.url}
                     target="_blank"
@@ -103,7 +103,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
                   >
                     {feed.label} ↗
                   </a>
-                  <div>
+                  <div className="min-w-0">
                     <p>
                       {s?.state === "ok"
                         ? "마늘 관련 " + s.matched + "건"
@@ -123,27 +123,23 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
           </Card>
         )
         : brief && (
-          <Card className="gap-3 p-4">
+          <Card className="min-w-0 gap-3 p-4">
             <h2 className="font-semibold">수급 소식 요약 · {to} 기준</h2>
             <OverseasBrief news={brief} />
             <Digests news={brief} />
           </Card>
         )}
-      <form className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
+      <form className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-3">
         {manage && <input type="hidden" name="manage" value="1" />}
         <Choice all name="country" title="국가" options={countries} value={val("country")} />
         <Choice all name="category" title="주제" options={categories} value={val("category")} />
-        <Choice all name="stage" title="진행 단계" options={stages} value={val("stage")} />
-        <label className="grid min-w-0 gap-1 text-sm">
-          시작일<input className={fieldClass} name="from" type="date" max={today} defaultValue={from} />
-        </label>
-        <label className="grid min-w-0 gap-1 text-sm">
-          종료일<input className={fieldClass} name="to" type="date" max={today} defaultValue={to} />
-        </label>
-        <label className="grid min-w-0 gap-1 text-sm">
+        <Choice all wide name="stage" title="진행 단계" options={stages} value={val("stage")} />
+        <DateField label="시작일" name="from" max={today} value={from} />
+        <DateField label="종료일" name="to" max={today} value={to} />
+        <label className="col-span-full grid min-w-0 grid-cols-1 gap-1 text-sm sm:col-span-1">
           제목·한글 번역 검색<input type="search" className={fieldClass} name="q" defaultValue={q} maxLength={80} />
         </label>
-        <label className="col-span-2 flex min-h-11 items-center gap-2 sm:col-span-1">
+        <label className="col-span-full flex min-h-11 min-w-0 items-center gap-2 sm:col-span-1">
           <input type="checkbox" className="size-5" name="favorite" value="1" defaultChecked={favorited} />즐겨찾기만
         </label>
         <Link href={manage ? "/news?manage=1" : "/news"} className={buttonVariants({ variant: "outline" })}>조건 지우기</Link>

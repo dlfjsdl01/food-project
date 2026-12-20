@@ -5,12 +5,12 @@ export function StorySummary({ story }: { story: Story }) {
   const ready = story.summary_status === "ready" || story.summary_status === "edited";
   const isVN = story.feed === "vietnam";
   return (
-    <div className="grid gap-2 border-t pt-3 text-sm">
-      {story.translated_title && <p className="break-words text-muted-foreground" lang={isVN ? "vi" : undefined}>원제 · {story.title}</p>}
+    <div className="grid min-w-0 grid-cols-1 gap-2 border-t pt-3 text-sm [overflow-wrap:anywhere]">
+      {story.translated_title && <p className="text-muted-foreground" lang={isVN ? "vi" : undefined}>원제 · {story.title}</p>}
       {ready && story.summary_lines?.length === 3 ? (
         <>
           <p className="font-semibold text-line-now">{story.summary_status === "edited" ? "관리자 검토" : "AI 번역·요약"} · 기사 핵심</p>
-          <ul className="grid list-disc gap-1.5 pl-5 text-base">
+          <ul className="grid grid-cols-1 list-disc gap-1.5 pl-5 text-base">
             {story.summary_lines.map((line, index) => <li key={index}>{line}</li>)}
           </ul>
           {!!story.numeric_facts?.length && <p className="rounded-md bg-muted/55 px-3 py-2 tabular-nums">
