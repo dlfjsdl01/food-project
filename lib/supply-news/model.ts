@@ -52,7 +52,10 @@ export function periodGroups(rows: Story[], day: string, days: 1 | 7) {
 }
 export function dataStatus(feeds: FeedState[], count: number, now = new Date()) {
   if (!feeds.length || !feeds.some((f) => f.tried_at)) return "첫 수집 대기 중";
-  const problem = feeds.filter((f) => f.state === "error" || (f.tried_at && now.getTime() - Date.parse(f.tried_at) > 15 * 3600000));
+  const problem = feeds.filter((f) =>
+    f.state === "error" || (f.state === "running" && f.tried_at && now.getTime() - Date.parse(f.tried_at) > 10 * 60000) ||
+    (f.tried_at && now.getTime() - Date.parse(f.tried_at) > 15 * 3600000)
+  );
   if (problem.length) return "수집처 " + problem.length + "곳 확인 필요 · 기존 소식 표시";
   if (feeds.some((f) => f.state !== "ok")) return "일부 수집처 확인 중";
   return count ? "수집처 " + feeds.length + "곳 확인" : "새 마늘 소식 없음";

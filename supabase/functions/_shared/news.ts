@@ -77,6 +77,12 @@ export function dateOk(day: string) {
   return /^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
 }
 function localDate(raw: string) {
+  // The aT board prints a Java Date (KST) in its last table cell.
+  const kst = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\s+\d\d:\d\d:\d\d KST (20\d\d)/.exec(raw);
+  if (kst) {
+    const month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").indexOf(kst[1]) + 1;
+    return [kst[3], String(month).padStart(2, "0"), kst[2].padStart(2, "0")].join("-");
+  }
   const a = raw.match(/(20\d\d)[.\-/年]\s*(\d{1,2})[.\-/月]\s*(\d{1,2})/);
   const b = raw.match(/(\d\d)\/(\d\d)\/(20\d\d)/);
   return a ? [a[1], a[2].padStart(2, "0"), a[3].padStart(2, "0")].join("-") : b ? [b[3], b[2], b[1]].join("-") : "";
@@ -92,6 +98,8 @@ export function parseNewsPage(html: string, feed: Feed, today: string): Collecte
     dated++;
     const text = title + " " + clean(body);
     if (date > today || !garlic.test(text) || /마늘빵|레시피|마늘쫑|蒜薹|蒜苔|大众版/.test(title)) return;
+    if (feed.key === "vietnam" && !/thu hoạch|sản lượng|năng suất|giá|trồng|xuất khẩu|sâu bệnh|vụ tỏi|thiệt hại/iu.test(title)) return;
+    if (feed.key === "vietnam" && /du lịch|lễ hội/iu.test(title)) return;
     items.set(url, {
       title: title.slice(0, 300),
       canonical_url: url,
@@ -105,6 +113,7 @@ export function parseNewsPage(html: string, feed: Feed, today: string): Collecte
     });
   }
   if (feed.url.includes("rssList")) {
+    if (!/<\/rss\s*>/i.test(html) && /<rss\b/i.test(html)) throw new Error("RSS 응답이 끝나지 않았습니다");
     for (const [item] of html.matchAll(/<item\b[^>]*>[\s\S]*?<\/item>/gi)) {
       const field = (tag: string) => new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)</" + tag + ">", "i").exec(item)?.[1] ?? "";
       const date = Date.parse(clean(field("pubDate")));

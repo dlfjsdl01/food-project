@@ -35,3 +35,28 @@ describe("공개 소식", () => {
     }
   });
 });
+
+it("reads the original date and tender URL from aT's table", () => {
+  const rows = parseNewsPage(
+    "<tr><td><a href='view.action?articleId=11'><span>마늘 입찰 공고</span></a></td><td>Wed Nov 04 11:36:20 KST 2026</td></tr>",
+    feeds[3],
+    "2026-12-20",
+  );
+  expect(rows).toEqual([
+    expect.objectContaining({
+      published_at: "2026-11-04",
+      stage: "입찰",
+      canonical_url: "https://www.at.or.kr/article/apko363300/view.action?articleId=11",
+    }),
+  ]);
+});
+it("rejects tourism and truncated responses", () => {
+  expect(parseNewsPage('<a href="/kinh-te/a.html">Quảng bá du lịch tỏi</a>12/01/2026', feeds[5], "2026-12-20")).toEqual([]);
+  expect(() =>
+    parseNewsPage(
+      "<rss><item><title>마늘</title><link>https://www.mafra.go.kr/a</link><pubDate>2026-01-01</pubDate></item>",
+      feeds[0],
+      "2026-12-20",
+    )
+  ).toThrow();
+});

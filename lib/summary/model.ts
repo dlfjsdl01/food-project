@@ -39,9 +39,17 @@ export function digest(groups: Group[], picks: number[] | null): Digest {
   const links = groups.reduce((n, g) => n + g.links.length, 0);
   const facts = factsFor(groups);
   const selected = validatePicks(picks, facts.length);
-  const order = selected ? [...selected.map((i) => facts[i])] : [];
-  const lines = groups.slice(0, 2).map((g) => g.lead.country + " · " + g.name);
-  const topics = groups.map((g) => g.lead.category + " " + g.lead.stage).join(" ");
+  const order = selected?.map((i) => facts[i]) ?? [];
+  const chosen = order.map((f) =>
+    groups.find((g) => g.lead.feed && f.startsWith([g.lead.country, g.lead.category, g.lead.stage].join(" · ") + " "))
+  );
+  const primary = [...new Set([...chosen.filter((g): g is Group => !!g), ...groups])].slice(0, 2);
+  const lines = primary.map((g) => {
+    const lead = g.lead;
+    const count = g.links.length > 1 ? " · 보도 " + g.links.length + "건" : "";
+    return lead.country + " " + lead.stage + " · " + g.name + count;
+  });
+  const topics = primary.map((g) => g.lead.category + " " + g.lead.stage).join(" ");
   const hint = /입찰|낙찰/.test(topics)
     ? hints[1]
     : /수입|계획/.test(topics)
@@ -54,5 +62,5 @@ export function digest(groups: Group[], picks: number[] | null): Digest {
     ? hints[4]
     : null;
   const title = "소식 " + groups.length + "건 · 원문 " + links + "개";
-  return { title, lines: [...order, ...lines, ...(hint ? [hint] : [])], ai: !!selected };
+  return { title, lines: [...lines, ...(hint ? [hint] : [])], ai: !!selected };
 }

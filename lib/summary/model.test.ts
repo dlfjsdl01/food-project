@@ -28,3 +28,9 @@ it("허용된 번호만 반영하고 중복·범위 오류·한도 시 기본 �
   expect(digest(rows, [0]).ai).toBe(true);
   expect(digest([], null).title).toContain("없습니다");
 });
+it("orders the briefing by validated choices and keeps human event labels local", () => {
+  const many = groupStories([sample, { ...sample, title: "정정사항", stage: "정정", canonical_url: "https://sample.test/3" }]);
+  expect(digest(many, [1, 0]).lines[0]).toContain("정정사항");
+  expect(digest(many, [0, 1]).lines[0]).toContain("원문 제목");
+  expect(prompt(factsFor(many), 7)).not.toContain("정정사항");
+});
