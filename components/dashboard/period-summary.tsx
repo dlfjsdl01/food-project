@@ -46,9 +46,12 @@ export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
         <div className="border-t pt-2">
           <p className="font-semibold">중국 일반 혼급 · 위안/500g</p>
           <p className="text-sm text-muted-foreground">{b.quotes[0].date} 산지 시세 · 최대 3곳</p>
+          {b.moves && <p className="mt-1 text-sm">직전 관측과 비교한 중간값 · {b.moves}</p>}
           {b.quotes.map(q => <a key={q.market} href={q.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
             className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm underline-offset-4 hover:underline">
-            <span>{q.market} {q.type}</span><strong className="text-line-now tabular-nums">{q.price} ↗</strong>
+            <span>{q.market} {q.type}
+              {q.change != null && <span className="block text-muted-foreground">{q.since?.slice(5)} 대비 {q.change > 0 ? "+" : ""}{q.change}%</span>}
+            </span><strong className="text-line-now tabular-nums">{q.price} ↗</strong>
           </a>)}
         </div>
       )}
