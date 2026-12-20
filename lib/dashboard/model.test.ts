@@ -520,3 +520,8 @@ describe("insight", () => {
     expect(facts.find((f) => f.key === "cost.day")!.text).toContain(cell.change!.text.replace(/^[▲▼] /, ""));
   });
 });
+
+it("does not repeat an ambiguous stored currency or report forecast stock as actual",()=>{
+  const view=buildDashboard(input({insight:{data_date:"2026-12-17", kind:"ai", headline:"재고가 늘었습니다.",points:[{change:"중국 산지 값이 10.6% 내렸습니다.",meaning:"연말 재고가 늘었습니다."}]}}));
+  expect(JSON.stringify(view.insight)).not.toContain("재고가 늘었습니다");
+});

@@ -452,10 +452,21 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
         if (ctx.timeLeft() < 5_000) throw new BudgetError();
         if ((await store.bumpUsage(api, today(), 1)) > DAILY_LIMITS[api]) throw new QuotaError(api);
         lastCall = deps.now();
-        const limit = api === "at-trades" || api.startsWith("kamis-") ? 35_000 : 20_000;
+        const domestic = api === "at-trades" || api.startsWith("kamis-");
+        const limit = domestic ? 55_000 : 20_000;
         const available = ctx.timeLeft() - 3_000; // leave room to persist the cursor
         if (available < 1_000) throw new BudgetError();
-        return deps.http.get(url, Math.min(limit, available));
+        const allowed = Math.min(limit, available);
+        try {
+          return await deps.http.get(url, allowed);
+        } catch (error) {
+          if (domestic && error instanceof Error && /timeout|timed out/i.test(error.name + " " + error.message)) {
+            // A short tail of a tick must not spend another retry on an otherwise healthy source.
+            if (allowed < 30_000 && (deps.budgetMs ?? DEFAULT_BUDGET_MS) >= 35_000) throw new BudgetError();
+            throw new Error(api + " timeout after " + Math.round(allowed / 1000) + "s");
+          }
+          throw error;
+        }
       };
       let res = await request();
       if (res.status === 429 && ctx.timeLeft() > 12_000) {

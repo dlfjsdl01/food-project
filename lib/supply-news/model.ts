@@ -1,0 +1,59 @@
+import { addDays, kstParts } from "@/supabase/functions/_shared/kst.ts";
+import { canonicalUrl, categories, countries, dateOk, stages } from "@/supabase/functions/_shared/news.ts";
+export { canonicalUrl, categories, countries, dateOk, stages };
+export type NewsStatus = "new" | "reviewing" | "published" | "hidden";
+export const labels = { new: "새 소식", reviewing: "검토 중", published: "공개", hidden: "숨김" };
+export type Story = {
+  id: string;
+  title: string;
+  canonical_url: string;
+  source: string;
+  published_at: string;
+  feed: string | null;
+  country: string;
+  category: string;
+  stage: string;
+  status: NewsStatus;
+  event_name: string | null;
+};
+export type Group = { name: string; lead: Story; links: Story[] };
+export type FeedState = {
+  id: string;
+  state: string;
+  matched: number | null;
+  last_success: string | null;
+  reason: string | null;
+  tried_at: string | null;
+  attempts: number;
+};
+export const todayKst = () => kstParts(new Date()).date;
+export const weekStart = (date: string) => addDays(date, -6);
+export function groupStories(stories: Story[]): Group[] {
+  const groups = new Map<string, Group>();
+  const links = new Set<string>();
+  for (const item of stories) {
+    const url = canonicalUrl(item.canonical_url);
+    if (!url || links.has(url)) continue;
+    links.add(url);
+    const name = item.event_name || item.title;
+    // A correction, award or cancellation is never folded into an earlier plan.
+    const key = [item.country, item.stage, item.event_name ? "event" : item.published_at, name.replace(/\s+/g, "").toLowerCase()].join(
+      "|",
+    );
+    const group = groups.get(key);
+    if (group) group.links.push(item);
+    else groups.set(key, { name, lead: item, links: [item] });
+  }
+  return [...groups.values()];
+}
+export function periodGroups(rows: Story[], day: string, days: 1 | 7) {
+  const from = days === 1 ? day : weekStart(day);
+  return groupStories(rows.filter((r) => r.status === "published" && r.published_at >= from && r.published_at <= day));
+}
+export function dataStatus(feeds: FeedState[], count: number, now = new Date()) {
+  if (!feeds.length || !feeds.some((f) => f.tried_at)) return "첫 수집 대기 중";
+  const problem = feeds.filter((f) => f.state === "error" || (f.tried_at && now.getTime() - Date.parse(f.tried_at) > 15 * 3600000));
+  if (problem.length) return "수집처 " + problem.length + "곳 확인 필요 · 기존 소식 표시";
+  if (feeds.some((f) => f.state !== "ok")) return "일부 수집처 확인 중";
+  return count ? "수집처 " + feeds.length + "곳 확인" : "새 마늘 소식 없음";
+}

@@ -5,6 +5,7 @@ import { encodeBase64 } from "@std/encoding/base64";
 import { withSupabase } from "@supabase/server";
 
 import { type LaneName, runTick } from "../_shared/collector.ts";
+import { collectNews } from "../_shared/news_tick.ts";
 import { geminiAi } from "../_shared/gemini.ts";
 import { supabaseStore } from "../_shared/store_supabase.ts";
 
@@ -38,6 +39,7 @@ const collect = {
     // Without a Gemini key everything else still runs; see `ai` in CollectorDeps.
     const gemini = Deno.env.get("GEMINI_API_KEY")?.trim();
     const body = (await req.json().catch(() => ({}))) as { budgetMs?: number; lanes?: LaneName[] };
+    const news = !body.lanes ? collectNews(ctx.supabaseAdmin, USER_AGENT).catch(() => console.warn("소식 수집 설정 확인 필요")) : undefined;
     const report = await runTick({
       store: supabaseStore(ctx.supabaseAdmin),
       http,
@@ -49,6 +51,7 @@ const collect = {
       budgetMs: Math.min(Math.max(body.budgetMs ?? 90_000, 5_000), 100_000),
       lanes: body.lanes,
     });
+    await news;
     return Response.json(report);
   }),
 };

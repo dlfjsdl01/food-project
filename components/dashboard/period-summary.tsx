@@ -1,0 +1,78 @@
+import Link from "next/link";
+import { Card } from "@/components/ui/card";
+import { dataStatus, type Group, weekStart } from "@/lib/supply-news/model";
+import type { MorningNews } from "@/lib/supply-news/read";
+
+export function SourceLinks({ group }: { group: Group }) {
+  return (
+    <div className="flex flex-wrap gap-x-4">
+      {group.links.map((story, i) => (
+        <a
+          key={story.id}
+          className="inline-flex min-h-11 items-center text-sm font-medium text-line-now underline underline-offset-4"
+          href={story.canonical_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          aria-label={story.source + " 원문 새 창에서 열기 · " + story.title}
+        >
+          {story.source}
+          {group.links.filter((x) => x.source === story.source).length > 1 ? " " + (i + 1) : ""} ↗
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function Digests({ news }: { news: NonNullable<MorningNews> }) {
+  return (
+    <div className="divide-y rounded-lg bg-muted/55 px-3">
+      {[news.daily, news.weekly].map((brief, i) => (
+        <details key={i} open={i === 1 || undefined} className="py-1">
+          <summary className="min-h-11 cursor-pointer content-center font-semibold">{i ? "최근 7일" : "하루"} · {brief.title}</summary>
+          <div className="grid gap-2 pb-3 text-sm">
+            <p className="text-muted-foreground">
+              {i ? weekStart(news.date) + " ~ " : ""}
+              {news.date} · {brief.ai ? "AI가 주제 선정 · 수치 자동 집계" : "자동 집계"}
+            </p>
+            {brief.lines.map((line, j) => <p key={j}>{line}</p>)}
+            {news.limited && <p>최근 원문 500개 기준</p>}
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+export function PeriodSummary({ news, className }: { news: MorningNews; className: string }) {
+  return (
+    <Card className={"gap-2 px-4 py-3 text-base " + className}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-bold">마늘 수급 소식</h2>
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-line-now"
+          href={news ? "/news?to=" + news.date : "/news"}
+        >
+          전체보기 ›
+        </Link>
+      </div>
+      {news
+        ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {news.date}까지 · {news.statusError ? "수집 상태 확인 불가" : dataStatus(news.states, news.groups.length)}
+            </p>
+            <Digests news={news} />
+            {news.groups.slice(0, 3).map((g) => (
+              <article className="border-t pt-3" key={g.lead.id}>
+                <p className="mb-1 text-sm text-muted-foreground">{g.lead.published_at} · {g.lead.country} · {g.lead.stage}</p>
+                <h3 className="font-semibold break-words">{g.name}</h3>
+                <SourceLinks group={g} />
+              </article>
+            ))}
+          </>
+        )
+        : <p>수급 소식을 일시적으로 불러올 수 없습니다.</p>}
+    </Card>
+  );
+}

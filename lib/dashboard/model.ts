@@ -404,10 +404,31 @@ export function buildDashboard(input: DashboardInput): DashboardView {
       ...buildImports(input, months.selected),
     },
     supply,
-    insight: input.insight
-      ? { headline: input.insight.headline, points: input.insight.points, byAi: input.insight.kind === "ai", asOf: `${md(input.insight.data_date)}까지의 자료` }
-      : null,
+    insight: displayInsight(input.insight, supply, chinaWhy.ybhj, CMP[cmp].than, date),
   };
+}
+
+// Old generated text is immutable. Rebuild ambiguous comparisons at read time,
+// including already cached morning notes, from the same evidence as the table.
+function displayInsight(row: InsightRow | null, supply: SupplyView | null, why: Why | null, than: string, date: string): InsightView | null {
+  if (!row) return null;
+  const text = [row.headline, ...row.points.flatMap(p => [p.change,p.meaning])].join(" ");
+  if (row.kind === "ai" && (/재고|전망|물량 확보|수익|이윤/.test(text) ||
+    row.points.some(p => /산지|진샹|중국 값/.test(p.change) && p.change.includes("%") && !/위안|원화/.test(p.change)))) {
+    const points = [];
+    if (why) points.push({
+      change: "진샹 일반 혼급 · " + than + " " + why.parts.map(p => p.label + " " + p.change.text).join(" · "),
+      meaning: why.text,
+    });
+    const stock = supply?.cells.find(c => c.label === "연말 재고");
+    if (stock?.value && supply?.forecast) points.push({
+      change: "중국 " + supply.forecast + " · 연말 재고 " + stock.value + stock.unit + (stock.change ? " (연초 재고 대비 " + stock.change.text + ")" : ""),
+      meaning: "중국 농업농촌부 " + supply.meeting + " 발표 기준입니다. 연말 실적은 아직 이 자료에서 확인할 수 없습니다.",
+    });
+    if (!points.length) return null;
+    return { headline: why ? "진샹의 현지 가격과 원화 환산 가격 비교" : "중국 정부의 연말 재고 전망", points, byAi: false, asOf: md(date) + "까지의 자료" };
+  }
+  return { headline: row.headline, points: row.points, byAi: row.kind === "ai", asOf: md(row.data_date) + "까지의 자료" };
 }
 
 /** The day a daily value is from; `due` is the day it should have been from. */
@@ -937,7 +958,7 @@ function buildSupply(input: DashboardInput): SupplyView | null {
         label: "연말 재고",
         value: n(r.closing_stock) == null ? null : fmt(n(r.closing_stock)!),
         unit: "만 톤",
-        sub: n(r.opening_stock) == null ? null : "작년보다",
+        sub: n(r.opening_stock) == null ? null : "연초 재고 대비",
         change: moved(n(r.closing_stock), n(r.opening_stock)),
       },
       {

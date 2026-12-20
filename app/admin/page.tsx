@@ -70,6 +70,7 @@ export default async function AdminPage() {
           <p className="text-muted-foreground">마늘 모니터링 시스템</p>
           <h1 className="text-xl font-bold">수집 관리자</h1>
         </div>
+        <Link href="/news?manage=1" className="inline-flex min-h-11 items-center font-semibold text-line-now underline">뉴스 등록·수집 상태</Link>
         <Link href="/" className="inline-flex h-11 items-center underline underline-offset-4">아침 화면으로</Link>
       </header>
       {failed > 0 && (

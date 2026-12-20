@@ -10,6 +10,7 @@ import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DomesticPrices } from "@/components/dashboard/domestic-prices";
 import { ImportsTable } from "@/components/dashboard/imports-table";
 import { InsightCard } from "@/components/dashboard/insight-card";
+import { PeriodSummary } from "@/components/dashboard/period-summary";
 import { CompareTabs, FreshnessSummary, KpiGroupCard, LateAlert } from "@/components/dashboard/overview";
 import { SectionNav } from "@/components/dashboard/section-nav";
 import { SupplySection } from "@/components/dashboard/supply-card";
@@ -25,6 +26,8 @@ import { NO_EXTRA, loadAskExtra } from "@/lib/ask/load";
 import { ymd } from "@/lib/dashboard/format";
 import { loadDashboard } from "@/lib/dashboard/load";
 import { CMP, DEFAULT_CMP, buildDashboard, pickCmp } from "@/lib/dashboard/model";
+import { loadBrief } from "@/lib/supply-news/read";
+import { todayKst } from "@/lib/supply-news/model";
 import { createClient } from "@/lib/supabase/server";
 import { RECORD_START } from "@/supabase/functions/_shared/catalog.ts";
 
@@ -73,6 +76,9 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
     );
   }
 
+  // Current news can be newer than the latest available market price.
+  const newsDate = query.date ? view.date : todayKst();
+  const news = await loadBrief(supabase, newsDate, isAdmin).catch(() => null);
   const explain = explanations(jinxiangQuotes(input).at(-1) ?? null);
   // answers are always about the latest day, so a past day offers no questions
   const questions =
@@ -101,6 +107,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
             <InsightCard insight={view.insight} />
             {questions.length ? <CuriousCard questions={questions} free={freeAsk} className="max-pc:hidden" /> : null}
             <FreshnessSummary items={view.freshness} className="max-pc:hidden" />
+            <PeriodSummary news={news} className="max-pc:hidden" />
           </div>
           <div className="max-pc:mt-3.5">
             <CompareTabs cmp={view.cmp} query={query} />
@@ -108,6 +115,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
             <KpiGroupCard group={view.monthly} className="pc:grid-cols-3" />
             <FreshnessSummary items={view.freshness} className="mt-3 pc:hidden" />
             {questions.length ? <CuriousCard questions={questions} free={freeAsk} className="mt-3 pc:hidden" /> : null}
+            <PeriodSummary news={news} className="mt-3 pc:hidden" />
           </div>
         </section>
         <ChinaTable regions={view.china} why={view.chinaWhy} than={than} explanation={explain.china} />

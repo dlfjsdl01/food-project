@@ -55,6 +55,9 @@ export function DashboardHeader({ title, subtitle, date, latest, query, isAdmin 
       <Link href="/supply" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>
         중국 수급표
       </Link>
+      <Link href="/news" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>
+        수급 소식
+      </Link>
       {isAdmin ? <Link href="/admin" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>수집 관리자</Link> : null}
       <form action={signOut} className="contents">
         <Button type="submit" variant={button.variant} className={cn("font-semibold", button.className)}>

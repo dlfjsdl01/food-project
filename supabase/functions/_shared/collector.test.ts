@@ -751,3 +751,19 @@ describe("China supply sheets", () => {
     expect(store.supply.get("2026-12")).toMatchObject({ production: 1 });
   });
 });
+
+it("allows a slow domestic request but preserves its retry and market cursor", async () => {
+  const clock = { t: KST_0930_DEC18 };
+  const store = new FakeStore(clock);
+  await store.setState("plan", {seeded:true,slot:"2026-12-18T09",chinaHour:"2026-12-18T09",customsDay:"2026-12-18"});
+  await seedOnly(store,[{job_key:"at:2026-12-17",source:"at",lane:"datagokr",priority:10,sort_key:"2026-12-17",params:{date:"2026-12-17",next:8}}]);
+  const http=fakeHttp(clock,[]);
+  let observed=0;
+  http.get=async (_raw:string, timeout?:number)=>{
+    observed=timeout??0;
+    throw new Error("TimeoutError");
+  };
+  await runTick(deps(store,http,clock,{lanes:["datagokr"]}));
+  expect(observed).toBe(55000);
+  expect(store.jobs.get("at:2026-12-17")).toMatchObject({status:"pending",attempts:1,params:{next:8}});
+});
