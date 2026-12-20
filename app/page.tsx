@@ -19,6 +19,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { explanations } from "@/lib/ask/explain";
+import { askModel } from "@/lib/ask/config";
 import { curious, fixedQuestions, jinxiangQuotes } from "@/lib/ask/fixed";
 import { NO_EXTRA, loadAskExtra } from "@/lib/ask/load";
 import { ymd } from "@/lib/dashboard/format";
@@ -37,6 +38,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims) redirect("/login");
   const isAdmin = (auth.claims as { app_metadata?: { role?: string } }).app_metadata?.role === "admin";
+  const freeAsk = !!askModel(isAdmin) && !!process.env.CLOUDFLARE_ACCOUNT_ID && !!process.env.CLOUDFLARE_AI_TOKEN;
 
   const cmp = pickCmp(first(sp.cmp));
   const query: DashboardQuery = { date: first(sp.date), cmp: cmp === DEFAULT_CMP ? undefined : cmp, ym: first(sp.ym), country: first(sp.country) };
@@ -97,7 +99,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
           <div className="grid gap-3 pc:order-2">
             <LateAlert alerts={view.alerts} />
             <InsightCard insight={view.insight} />
-            {questions.length ? <CuriousCard questions={questions} className="max-pc:hidden" /> : null}
+            {questions.length ? <CuriousCard questions={questions} free={freeAsk} className="max-pc:hidden" /> : null}
             <FreshnessSummary items={view.freshness} className="max-pc:hidden" />
           </div>
           <div className="max-pc:mt-3.5">
@@ -105,7 +107,7 @@ export default async function MorningPage({ searchParams }: PageProps<"/">) {
             <KpiGroupCard group={view.daily} className="pc:grid-cols-2" />
             <KpiGroupCard group={view.monthly} className="pc:grid-cols-3" />
             <FreshnessSummary items={view.freshness} className="mt-3 pc:hidden" />
-            {questions.length ? <CuriousCard questions={questions} className="mt-3 pc:hidden" /> : null}
+            {questions.length ? <CuriousCard questions={questions} free={freeAsk} className="mt-3 pc:hidden" /> : null}
           </div>
         </section>
         <ChinaTable regions={view.china} why={view.chinaWhy} than={than} explanation={explain.china} />

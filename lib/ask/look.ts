@@ -265,10 +265,13 @@ async function agoPoint(desk: Desk, item: Item, now: DayPoint, target: string): 
 const mean = (points: DayPoint[]) => points.reduce((s, p) => s + p.value, 0) / points.length;
 
 async function overRange(desk: Desk, item: Item, when: When, rank: Plan["rank"]): Promise<Found> {
-  const span = asked(when, desk.input.date)!;
+  const { now } = await nowOf(desk, item, 365);
+  // Relative periods end at the item's own latest stored value. A source that
+  // is two days late must not make the answer look as if it covered today.
+  const span = asked(when, now?.date ?? desk.input.date)!;
   const from = span.from < RECORD_START ? RECORD_START : span.from;
-  const to = span.to > desk.input.date ? desk.input.date : span.to;
-  const [points, { now }] = await Promise.all([from <= to ? item.load(desk.db, from, to) : [], nowOf(desk, item, 0)]);
+  const to = span.to > (now?.date ?? desk.input.date) ? (now?.date ?? desk.input.date) : span.to;
+  const points = from <= to ? await item.load(desk.db, from, to) : [];
   const label = labelOf(when);
   if (!points.length) return noValues(desk, item, label);
 
@@ -277,8 +280,9 @@ async function overRange(desk: Desk, item: Item, when: When, rank: Plan["rank"])
   const ranked = [...points].sort((x, y) => y.value - x.value);
   const [high, low] = [ranked[0], ranked.at(-1)!];
   const period = a.date === z.date ? ymd(a.date) : `${ymd(a.date)}–${a.date.slice(0, 4) === z.date.slice(0, 4) ? md(z.date) : ymd(z.date)}`;
-  const facts: Fact[] = [{ text: `물어본 때: ${label}. 값이 있는 날은 ${period} 사이의 ${points.length}일`, dates: [from, to, a.date, z.date] }];
-  const sub = `${label}, ${a.date === z.date ? "" : `${md(a.date)}–${md(z.date)} `}값이 있는 ${points.length}일`;
+  const incomplete = span.to > to;
+  const facts: Fact[] = [{ text: `물어본 때: ${label}. 값이 있는 날은 ${period} 사이의 ${points.length}일${incomplete ? `, 마지막 자료는 ${ymd(z.date)}까지 들어와 있음` : ""}`, dates: [from, to, a.date, z.date] }];
+  const sub = `${label}, ${a.date === z.date ? "" : `${md(a.date)}–${md(z.date)} `}값이 있는 ${points.length}일${incomplete ? `, ${ymd(z.date)}까지` : ""}`;
   const go = { source: item.source, go: item.go };
   const next = nextOf(desk, ...keysFor(item));
   const line = (name: string, value: number, date?: string, hit = false) => ({ cells: [c(name), c(date ? ymdShort(date) : ""), strong(num(item, value))], hit });
@@ -381,10 +385,10 @@ async function sideBySide(desk: Desk, items: Item[], whens: When[]): Promise<Fou
     let base: { label: string; value: number; dates: string[] } | null = null;
     for (const when of whens) {
       const label = labelOf(when);
-      const span = asked(when, desk.input.date);
+      const span = asked(when, now?.date ?? desk.input.date);
       let cell: { value: number; note: string; dates: string[]; avg: boolean } | null = null;
       if (span && when.kind !== "day") {
-        const to = span.to > desk.input.date ? desk.input.date : span.to;
+        const to = span.to > (now?.date ?? desk.input.date) ? (now?.date ?? desk.input.date) : span.to;
         const points = span.from <= to ? await item.load(desk.db, span.from < RECORD_START ? RECORD_START : span.from, to) : [];
         if (points.length) cell = { value: mean(points), note: `${points.length}일 평균`, dates: [span.from, to, points[0].date, points.at(-1)!.date], avg: true };
       } else {
@@ -603,6 +607,7 @@ async function imports(desk: Desk, plan: Plan): Promise<Found> {
   if (spans.every((s) => s.to < first)) return beforeRecord(desk, spans[0].label ?? ymLabel(spans[0].from));
   if (spans.every((s) => s.from > monthOf(desk.today))) return say(desk, "refused", "앞으로의 수입량은 답해 드리지 않습니다.", `지금은 ${ymLabel(shown)} 자료까지 나와 있습니다.`, ["imp", "when"]);
   const groups = spans.map((s) => ({ ...s, months: monthRange(s.from < first ? first : s.from, s.to > shown ? shown : s.to).filter((m) => confirmed.has(m)) }));
+  const missing = [...new Set(spans.flatMap((s) => monthRange(s.from < first ? first : s.from, s.to).filter((m) => !confirmed.has(m))))].sort();
   const wanted = [...new Set(groups.flatMap((g) => g.months))].sort();
   if (!wanted.length) return say(desk, "answered", `${spans[0].label ?? ymLabel(spans[0].from)}의 수입 통계는 아직 확정되지 않았습니다.`, `관세청이 매달 15일쯤 지난달 자료를 확정합니다. 지금은 ${ymLabel(shown)} 자료까지 나와 있습니다.`, ["when", "imp"]);
 
@@ -679,13 +684,14 @@ async function imports(desk: Desk, plan: Plan): Promise<Found> {
     if (wanted.length > MAX_MONTH_ROWS) for (const y of [...new Set(wanted.map((m) => m.slice(0, 4)))].reverse()) add(`${y}년`, wanted.filter((m) => m.startsWith(y)), {});
     else for (const m of [...wanted].reverse()) add(ymLabel(m), [m], { hit: wanted.length === 1 });
   }
-  const missing = spans.find((s) => s.to > shown && s.to <= monthOf(desk.today));
-  facts.push({ text: `확정된 자료는 ${ymLabel(shown)}까지 나와 있음${missing ? `. ${ymLabel(addMonths(shown, 1))}부터는 아직 확정되지 않아 넣지 않음` : ""}`, dates: [shown, addMonths(shown, 1)] });
+  const missingLabel = missing.length ? missing.map(ymLabel).join(", ") : null;
+  const missingText = missing.length === 1 ? `${ymLabel(missing[0])}부터는 아직 확정되지 않아 넣지 않음` : missingLabel ? `${missingLabel}은 아직 확정되지 않아 넣지 않음` : "";
+  facts.push({ text: `확정된 자료는 ${ymLabel(shown)}까지 나와 있음${missingText ? `. ${missingText}` : ""}`, dates: [shown, ...missing] });
   return {
     kind: "facts",
     evidence: {
       title: name,
-      sub: `${groups.length > 1 ? "" : `${period(wanted)}, `}확정된 ${ymLabel(shown)} 자료까지`,
+      sub: `${groups.length > 1 ? "" : `${period(wanted)}, `}확정된 ${ymLabel(shown)} 자료까지${missingLabel ? `, ${missingLabel}은 아직 확정되지 않음` : ""}`,
       columns: [{ label: head }, { label: "수입량" }, { label: "1년 전보다" }],
       rows: table,
       source: SOURCE.customs,

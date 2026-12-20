@@ -1,6 +1,8 @@
 // Cloudflare Workers AI over its OpenAI-compatible address. This is the only
 // file that knows which company answers; another one can take its place here.
 
+import { isFreeAskModel, type FreeAskModel } from "./config";
+
 export type Message = { role: "system" | "user" | "assistant"; content: string };
 export type Ask = (messages: Message[], opts: { maxTokens: number; signal?: AbortSignal }) => Promise<string>;
 
@@ -17,7 +19,7 @@ export class AiError extends Error {
 const DAILY_USE_GONE = 3036;
 
 /** What each model needs to answer briefly instead of thinking at length. */
-const SETTINGS: Record<string, object> = {
+const SETTINGS: Record<FreeAskModel, object> = {
   "@cf/google/gemma-4-26b-a4b-it": { chat_template_kwargs: { enable_thinking: false } },
   "@cf/openai/gpt-oss-120b": { reasoning_effort: "low" },
 };
@@ -26,6 +28,7 @@ export type Usage = { prompt_tokens: number; completion_tokens: number };
 
 /** null when the account is not set up, and free questions stay hidden. */
 export function cloudflare(model: string, env: Record<string, string | undefined> = process.env, onUsage?: (u: Usage) => void): Ask | null {
+  if (!isFreeAskModel(model)) return null;
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_AI_TOKEN: token } = env;
   if (!account || !token) return null;
   return async (messages, { maxTokens, signal }) => {

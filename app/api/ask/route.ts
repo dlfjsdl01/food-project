@@ -2,7 +2,7 @@ import { after } from "next/server";
 
 import { cloudflare } from "@/lib/ask/ai";
 import { type Progress, answer, openDesk } from "@/lib/ask/answer";
-import { ASK_MODEL, QUESTION_MAX } from "@/lib/ask/config";
+import { askModel, QUESTION_MAX } from "@/lib/ask/config";
 import { isLimit } from "@/lib/ask/limit";
 import type { Turn } from "@/lib/ask/plan";
 import type { Line } from "@/lib/ask/stream";
@@ -22,7 +22,10 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims) return refuse(401);
-  const ask = ASK_MODEL && cloudflare(ASK_MODEL);
+  const isAdmin = (auth.claims as { app_metadata?: { role?: string } }).app_metadata?.role === "admin";
+  const model = askModel(isAdmin);
+  if (!model) return refuse(503);
+  const ask = cloudflare(model);
   if (!ask) return refuse(503);
 
   const body = (await request.json().catch(() => null)) as { question?: unknown; turns?: unknown } | null;
@@ -56,7 +59,7 @@ export async function POST(request: Request) {
       // recorded before it is shown, so that a question asked right after is counted right
       if (p.type === "done" || p.type === "stopped") {
         last = p;
-        const { error } = await supabase.rpc("ask_finish", { p_id: id, p_status: last.status, p_answer: last.type === "done" ? last.answer : null, p_model: ASK_MODEL });
+        const { error } = await supabase.rpc("ask_finish", { p_id: id, p_status: last.status, p_answer: last.type === "done" ? last.answer : null, p_model: model });
         if (error) console.error("ask_finish:", error.code);
       }
       out.to?.enqueue(send(p));
