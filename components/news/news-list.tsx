@@ -48,7 +48,7 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
             </label>
           </>
         )}
-        <Choice name="category" title="분류" value={item?.category} options={categories} />
+        <Choice name="category" title="주제" value={item?.category} options={categories} />
         <Choice name="stage" title="진행 단계" value={item?.stage ?? "보도"} options={stages} />
         <label className="sm:col-span-2">
           같은 사건 묶기 · 국가와 단계가 같은 기사에 동일한 이름 입력

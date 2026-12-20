@@ -23,13 +23,13 @@ function DateBox({ date, latest, query, label, className }: { date: string; late
   if (draft.shown !== date) setDraft({ shown: date, text: date });
   return (
     <div className={className}>
-      <label htmlFor={id} className="shrink-0 font-semibold pc:text-sm pc:font-normal pc:text-muted-foreground">
+      <label htmlFor={id} className="min-w-0 shrink-0 font-semibold pc:text-sm pc:font-normal pc:text-muted-foreground">
         {label}
       </label>
       <Input
         id={id}
         type="date"
-        className="dark:scheme-dark"
+        className="w-full min-w-0 dark:scheme-dark pc:w-auto"
         aria-busy={pending}
         min={PICKER_MIN}
         max={latest}
@@ -56,7 +56,7 @@ export function DashboardHeader({ title, subtitle, date, latest, query, isAdmin 
         중국 수급표
       </Link>
       <Link href="/news" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>
-        수급 소식
+        마늘 뉴스
       </Link>
       {isAdmin ? <Link href="/admin" className={cn(buttonVariants({ variant: button.variant }), "font-semibold", button.className)}>수집 관리자</Link> : null}
       <form action={signOut} className="contents">
@@ -69,7 +69,7 @@ export function DashboardHeader({ title, subtitle, date, latest, query, isAdmin 
   return (
     <header>
       <div className="flex items-center justify-between gap-3 pt-3.5 pb-3 pc:pt-4.5">
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-semibold text-muted-foreground max-pc:hidden">마늘 모니터링 시스템</p>
           <h1 className="text-xl font-bold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">{subtitle}</p>
@@ -85,10 +85,10 @@ export function DashboardHeader({ title, subtitle, date, latest, query, isAdmin 
         </div>
       </div>
       <div id={menu} hidden={!open} className="pc:hidden">
-        <div className="mb-3.5 grid gap-2.5 rounded-2xl bg-muted px-4 py-3.5">
-          <DateBox {...box} label="다른 날짜 보기" className="grid gap-1.5" />
-          <AskLink className={cn(buttonVariants({ variant: "outline" }), "bg-card font-semibold")}>질문하기</AskLink>
-          <div className="flex gap-2">{links({ variant: "outline", className: "flex-1 bg-card" })}</div>
+        <div className="mb-3.5 grid min-w-0 grid-cols-2 gap-2.5 rounded-2xl bg-muted px-4 py-3.5">
+          <DateBox {...box} label="다른 날짜 보기" className="col-span-2 grid min-w-0 grid-cols-1 gap-1.5" />
+          <AskLink className={cn(buttonVariants({ variant: "outline" }), "w-full min-w-0 bg-card px-2 font-semibold", isAdmin && "col-span-2")}>질문하기</AskLink>
+          {links({ variant: "outline", className: "w-full min-w-0 bg-card px-2" })}
         </div>
       </div>
     </header>

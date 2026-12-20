@@ -85,7 +85,7 @@ export function PeriodSummary({ news, className }: { news: MorningNews; classNam
   return (
     <Card className={"gap-2 px-4 py-3 text-base " + className}>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">마늘 수급 소식</h2>
+        <h2 className="text-lg font-bold">마늘 뉴스</h2>
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-line-now"
           href={news ? "/news?to=" + news.date : "/news"}
@@ -103,14 +103,14 @@ export function PeriodSummary({ news, className }: { news: MorningNews; classNam
             <Digests news={news} />
             {news.groups.slice(0, 3).map((g) => (
               <article className="border-t pt-3" key={g.lead.id}>
-                <p className="mb-1 text-sm text-muted-foreground">{g.lead.published_at} · {g.lead.country} · {g.lead.stage}</p>
+                <p className="mb-1 text-sm text-muted-foreground">{g.lead.published_at} · {g.lead.country} · {g.lead.category} · {g.lead.stage}</p>
                 <h3 className="font-semibold break-words">{g.name}</h3>
                 <SourceLinks group={g} />
               </article>
             ))}
           </>
         )
-        : <p>수급 소식을 일시적으로 불러올 수 없습니다.</p>}
+        : <p>마늘 뉴스를 일시적으로 불러올 수 없습니다.</p>}
     </Card>
   );
 }

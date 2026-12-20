@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { overseasBrief, type Quote } from "./overseas";
-import { weekStart } from "./model";
+import { isBriefingCategory, weekStart } from "./model";
 import { cloudflare } from "@/lib/ask/ai";
 import { digest, factsFor, FREE_MODEL, prompt, validatePicks } from "@/lib/summary/model";
 import { type FeedState, groupStories, periodGroups, type Story, todayKst } from "./model";
@@ -55,7 +55,7 @@ export async function loadBrief(db: SupabaseClient, date: string, admin: boolean
   const [daily, weekly] = await Promise.all([make(1), make(7)]);
   return {
     groups,
-    overseas: overseasBrief(groups, date, (prices.data ?? []) as unknown as Quote[]),
+    overseas: overseasBrief(groupStories(rows.filter((r) => isBriefingCategory(r.category))), date, (prices.data ?? []) as unknown as Quote[]),
     daily,
     weekly,
     states: (states.data ?? []) as FeedState[],

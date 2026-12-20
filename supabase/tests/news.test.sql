@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path=public, extensions;
-select plan(28);
+select plan(32);
 insert into auth.users(id,email) values ('00000000-0000-4000-8000-00000000000a','a@example.test'),('00000000-0000-4000-8000-00000000000b','b@example.test');
 set local role anon;
 select throws_ok($$select * from public.supply_news$$,'42501',null,'anonymous cannot read');
@@ -46,6 +46,15 @@ select is(public.finish_news_translation(current_setting('tests.rcpt')::uuid,'re
 select is(public.finish_news_translation(current_setting('tests.rcpt')::uuid,'retry',null),false,'receipt spent');
 reset role;
 select is(public.reserve_news_translation(),null::uuid,'ready articles stay cached');
+select is((select count(*) from public.news_feeds where id in ('rda-press','rda-local','amnews')),3::bigint,'fixed feeds exist');
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-00000000000a","app_metadata":{"role":"admin"}}',true);
+select lives_ok($$insert into public.supply_news(title,canonical_url,source,country,category,stage,published_at,status)
+ values ('마늘 재배 기술','https://news.test/topic','test','한국','기술','보도',current_date,'published')$$,'admin can add an extended topic');
+update public.supply_news set category='지역산업' where canonical_url='https://news.test/topic';
+select is((select category from public.supply_news where canonical_url='https://news.test/topic'),'지역산업','admin can retag');
+select throws_ok($$update public.supply_news set category='unknown' where canonical_url='https://news.test/topic'$$,'23514',null,'unknown topics rejected');
+reset role;
 insert into public.supply_news(title,source,country,feed,category,stage,published_at,status,canonical_url)
  values ('Tỏi','official','베트남','vietnam','수확','발표',current_date,'published','https://vn.test/d');
 select set_config('tests.rcpt',public.take_news_translation(public.reserve_news_translation())->>'receipt',true);

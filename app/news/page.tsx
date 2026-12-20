@@ -10,7 +10,7 @@ import { columns, loadBrief } from "@/lib/supply-news/read";
 import { createClient } from "@/lib/supabase/server";
 import { feeds } from "@/supabase/functions/_shared/news.ts";
 
-export const metadata: Metadata = { title: "마늘 수급 소식 · 마늘 모니터링 시스템" };
+export const metadata: Metadata = { title: "마늘 뉴스 · 마늘 모니터링 시스템" };
 const messages: Record<string, string> = {
   saved: "저장했습니다.",
   invalid: "원문 주소와 필수 항목, 날짜를 확인하세요.",
@@ -78,7 +78,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/" className="inline-flex min-h-11 items-center text-sm underline">‹ 아침 화면으로</Link>
-          <h1 className="text-xl font-bold">{manage ? "소식 등록과 수집 관리" : "마늘 수급 소식"}</h1>
+          <h1 className="text-xl font-bold">{manage ? "소식 등록과 수집 관리" : "마늘 뉴스"}</h1>
         </div>
         {admin && (
           <Link href={manage ? "/news" : "/news?manage=1"} className={buttonVariants({ variant: "outline" })}>
@@ -124,7 +124,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
         )
         : brief && (
           <Card className="gap-3 p-4">
-            <h2 className="font-semibold">전체 소식 요약 · {to} 기준</h2>
+            <h2 className="font-semibold">수급 소식 요약 · {to} 기준</h2>
             <OverseasBrief news={brief} />
             <Digests news={brief} />
           </Card>
@@ -132,7 +132,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
       <form className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
         {manage && <input type="hidden" name="manage" value="1" />}
         <Choice all name="country" title="국가" options={countries} value={val("country")} />
-        <Choice all name="category" title="분류" options={categories} value={val("category")} />
+        <Choice all name="category" title="주제" options={categories} value={val("category")} />
         <Choice all name="stage" title="진행 단계" options={stages} value={val("stage")} />
         <label className="grid min-w-0 gap-1 text-sm">
           시작일<input className={fieldClass} name="from" type="date" max={today} defaultValue={from} />

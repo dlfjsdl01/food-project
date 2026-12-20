@@ -1,6 +1,6 @@
 import { addDays, kstParts } from "@/supabase/functions/_shared/kst.ts";
-import { canonicalUrl, categories, countries, dateOk, stages } from "@/supabase/functions/_shared/news.ts";
-export { canonicalUrl, categories, countries, dateOk, stages };
+import { canonicalUrl, categories, countries, dateOk, isBriefingCategory, stages } from "@/supabase/functions/_shared/news.ts";
+export { canonicalUrl, categories, countries, dateOk, isBriefingCategory, stages };
 export type NewsStatus = "new" | "reviewing" | "published" | "hidden";
 export const labels = { new: "새 소식", reviewing: "검토 중", published: "공개", hidden: "숨김" };
 export type Story = {
@@ -54,7 +54,7 @@ export function groupStories(stories: Story[]): Group[] {
 }
 export function periodGroups(rows: Story[], day: string, days: 1 | 7) {
   const from = days === 1 ? day : weekStart(day);
-  return groupStories(rows.filter((r) => r.status === "published" && r.published_at >= from && r.published_at <= day));
+  return groupStories(rows.filter((r) => r.status === "published" && isBriefingCategory(r.category) && r.published_at >= from && r.published_at <= day));
 }
 export function dataStatus(feeds: FeedState[], count: number, now = new Date()) {
   if (!feeds.length || !feeds.some((f) => f.tried_at)) return "첫 수집 대기 중";
