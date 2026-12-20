@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canonicalUrl, categories, countries, dateOk, labels, stages, todayKst } from "@/lib/supply-news/model";
+import { validateNewsSummary } from "@/lib/supply-news/summary";
 import { createClient } from "@/lib/supabase/server";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
@@ -26,7 +27,24 @@ export async function reviewNews(form: FormData) {
     !Object.hasOwn(labels, status) || note.length > 800 || (event_name?.length ?? 0) > 100 ||
     !categories.some((c) => c === category) || !stages.some((c) => c === stage)
   ) back("invalid");
-  const values = { category, status, event_name, stage };
+  const translatedTitle = text(form, "translated_title");
+  const summaryLines = text(form, "summary_lines").split("\n").map((v) => v.trim()).filter(Boolean);
+  const numericFacts = text(form, "numeric_facts").split("\n").map((v) => v.trim()).filter(Boolean);
+  const marketImpact = text(form, "market_impact");
+  const summaryFields: Record<string, unknown> = {};
+  if (id && text(form, "edit_translation") === "1") {
+    const checked = validateNewsSummary({
+      translatedTitle, lines: summaryLines, numbers: numericFacts, marketImpact, excerpt: text(form, "excerpt"),
+    });
+    if (!checked && (summaryLines.length || numericFacts.length || marketImpact || text(form, "excerpt") ||
+      translatedTitle.length > 300)) back("invalid");
+    Object.assign(summaryFields, {
+      translated_title: translatedTitle || null, summary_lines: checked?.lines ?? null,
+      numeric_facts: checked?.numbers ?? null, translated_excerpt: checked?.excerpt || null,
+      market_impact: checked?.marketImpact ?? null, summary_status: checked ? "edited" : "title_only",
+    });
+  }
+  const values = { category, status, event_name, stage, ...summaryFields };
   let news_id = id;
   if (id) {
     if (!uuid.test(id)) back("invalid");

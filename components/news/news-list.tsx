@@ -3,6 +3,7 @@ import { SourceLinks } from "@/components/dashboard/period-summary";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { categories, countries, type Group, labels, stages, type Story, todayKst } from "@/lib/supply-news/model";
+import { StorySummary } from "./story-summary";
 
 export const fieldClass = "min-h-11 w-full min-w-0 rounded-md border bg-card px-3 text-base";
 export function Choice(
@@ -53,6 +54,33 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
           같은 사건 묶기 · 국가와 단계가 같은 기사에 동일한 이름 입력
           <input className={fieldClass} name="event_name" defaultValue={item?.event_name ?? ""} maxLength={100} />
         </label>
+        {item && item.country !== "한국" && (
+          <>
+            <label className="inline-flex min-h-11 items-center gap-2 sm:col-span-2">
+              <input type="checkbox" name="edit_translation" value="1" />번역·요약 수정 내용도 저장
+            </label>
+            <label className="sm:col-span-2">
+              한글 제목 · AI 결과를 검토해 수정할 수 있습니다
+              <input className={fieldClass} name="translated_title" defaultValue={item.translated_title ?? ""} maxLength={300} />
+            </label>
+            <label className="sm:col-span-2">
+              핵심 단락 한글 번역
+              <textarea name="excerpt" className={fieldClass + " py-2"} rows={3} maxLength={1300} defaultValue={item.translated_excerpt ?? ""} />
+            </label>
+            <label>
+              3줄 본문 요약 · 한 줄에 하나씩
+              <textarea className={fieldClass + " py-2"} name="summary_lines" defaultValue={item.summary_lines?.join("\n") ?? ""} rows={4} />
+            </label>
+            <label>
+              기사에 나온 수치 · 한 줄에 하나씩
+              <textarea className={fieldClass + " py-2"} name="numeric_facts" defaultValue={item.numeric_facts?.join("\n") ?? ""} rows={4} />
+            </label>
+            <label className="sm:col-span-2">
+              시장 영향 · 가능성을 조건부로 작성
+              <textarea className={fieldClass + " py-2"} name="market_impact" defaultValue={item.market_impact ?? ""} maxLength={220} rows={3} />
+            </label>
+          </>
+        )}
         <label className="sm:col-span-2">
           관리자 전용 메모<textarea className={fieldClass + " py-2"} name="note" defaultValue={note} maxLength={800} />
         </label>
@@ -83,7 +111,7 @@ export function NewsList({ groups, favorites, notes }: { groups: Group[]; favori
                   <span className="font-semibold text-line-now">{item.stage}</span>
                   {notes && " · " + labels[item.status]}
                 </p>
-                <h2 className="mt-1 text-lg font-semibold break-words">{notes ? item.title : group.name}</h2>
+                <h2 className="mt-1 text-lg font-semibold break-words">{notes ? item.translated_title || item.title : group.name}</h2>
               </div>
               {item.status === "published" && (
                 <form action={toggleNewsFavorite}>
@@ -102,6 +130,7 @@ export function NewsList({ groups, favorites, notes }: { groups: Group[]; favori
               )}
             </div>
             <SourceLinks group={group} />
+            {group.links.map(s => <StorySummary key={s.id} story={s} />)}
             {notes && <Editor item={item} note={notes.get(item.id)} />}
           </Card>
         );

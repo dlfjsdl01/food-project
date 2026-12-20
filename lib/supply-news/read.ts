@@ -1,15 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { overseasBrief, type Quote } from "./overseas";
+import { weekStart } from "./model";
 import { cloudflare } from "@/lib/ask/ai";
 import { digest, factsFor, FREE_MODEL, prompt, validatePicks } from "@/lib/summary/model";
 import { type FeedState, groupStories, periodGroups, type Story, todayKst } from "./model";
 
-export const columns = "id,title,canonical_url,source,country,category,published_at,status,stage,feed,event_name";
+export const columns = "id,title,canonical_url,source,country,category,published_at,status,stage,feed,event_name,translated_excerpt,translated_title,summary_lines,numeric_facts,market_impact,summary_status";
 export async function loadBrief(db: SupabaseClient, date: string, admin: boolean) {
-  const [stories, states, cache] = await Promise.all([
+  const [stories, states, cache, prices] = await Promise.all([
     db.from("supply_news").select(columns).eq("status", "published").lte("published_at", date)
       .order("published_at", { ascending: false }).order("id").limit(500),
     db.from("news_feeds").select("id,state,last_success,tried_at,matched,reason,attempts"),
     db.from("news_briefs").select("window_days,signature,picked").eq("day", date),
+    db.from("china_grade_prices").select("region,price_date,low,high,storage,china_articles(url)")
+      .eq("grade", "ybhj").gte("price_date", weekStart(date)).lte("price_date", date)
+      .order("price_date", { ascending: false }).order("region").limit(60),
   ]);
   if (stories.error) return null;
   const rows = (stories.data ?? []) as Story[];
@@ -50,6 +55,7 @@ export async function loadBrief(db: SupabaseClient, date: string, admin: boolean
   const [daily, weekly] = await Promise.all([make(1), make(7)]);
   return {
     groups,
+    overseas: overseasBrief(groups, date, (prices.data ?? []) as unknown as Quote[]),
     daily,
     weekly,
     states: (states.data ?? []) as FeedState[],

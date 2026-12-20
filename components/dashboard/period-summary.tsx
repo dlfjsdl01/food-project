@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { dataStatus, type Group, weekStart } from "@/lib/supply-news/model";
 import type { MorningNews } from "@/lib/supply-news/read";
+import { todayKst } from "@/lib/supply-news/model";
 
 export function SourceLinks({ group }: { group: Group }) {
   return (
@@ -21,6 +22,39 @@ export function SourceLinks({ group }: { group: Group }) {
         </a>
       ))}
     </div>
+  );
+}
+
+export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
+  const { overseas: b, date } = news;
+  return (
+    <section aria-label="해외 마늘 시장 브리핑" className="grid gap-2 rounded-lg border border-line-now/25 bg-line-now/5 p-4">
+      <h3 className="text-lg font-bold">{date === todayKst() ? "오늘의" : date} 해외 마늘 시장 브리핑</h3>
+      <p className="text-sm text-muted-foreground">{date} 기준 · 당일 기사 {b.today}건 · 최근 7일 {b.count}건</p>
+      {!b.count && <p>최근 7일간 새로 발표된 해외 소식이 없습니다.</p>}
+      {b.stories.map(g => (
+        <article className="grid gap-1 border-t pt-2" key={g.lead.id}>
+          <strong>{g.lead.country} · {g.lead.category} · {g.lead.stage}</strong>
+          <p>{g.lead.summary_lines?.[0] ?? g.name}</p>
+          {g.lead.market_impact && <p className="text-sm">시장 영향 추정 · {g.lead.market_impact}</p>}
+          <div className="flex flex-wrap items-center gap-x-3 text-sm">
+            {g.lead.published_at}<SourceLinks group={g} />
+          </div>
+        </article>
+      ))}
+      {b.quotes.length > 0 && (
+        <div className="border-t pt-2">
+          <p className="font-semibold">중국 일반 혼급 · 위안/500g</p>
+          <p className="text-sm text-muted-foreground">{b.quotes[0].date} 산지 시세 · 최대 3곳</p>
+          {b.quotes.map(q => <a key={q.market} href={q.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+            className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm underline-offset-4 hover:underline">
+            <span>{q.market} {q.type}</span><strong className="text-line-now tabular-nums">{q.price} ↗</strong>
+          </a>)}
+        </div>
+      )}
+      {!b.count && !b.quotes.length && <p className="text-sm">같은 기간에 확인된 산지 시세가 없습니다.</p>}
+      {b.count > 0 && <p className="text-sm text-muted-foreground">국가별 주요 소식 {b.stories.length}건 · 기사별 요약과 원문을 토대로 구성</p>}
+    </section>
   );
 }
 
@@ -62,6 +96,7 @@ export function PeriodSummary({ news, className }: { news: MorningNews; classNam
             <p className="text-sm text-muted-foreground">
               {news.date}까지 · {news.statusError ? "수집 상태 확인 불가" : dataStatus(news.states, news.groups.length)}
             </p>
+            <OverseasBrief news={news} />
             <Digests news={news} />
             {news.groups.slice(0, 3).map((g) => (
               <article className="border-t pt-3" key={g.lead.id}>

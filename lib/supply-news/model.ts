@@ -15,6 +15,12 @@ export type Story = {
   stage: string;
   status: NewsStatus;
   event_name: string | null;
+  translated_excerpt?: string | null;
+  translated_title?: string | null;
+  summary_lines?: string[] | null;
+  numeric_facts?: string[] | null;
+  market_impact?: string | null;
+  summary_status?: "waiting" | "ready" | "title_only" | "retry" | "review" | "edited";
 };
 export type Group = { name: string; lead: Story; links: Story[] };
 export type FeedState = {
@@ -35,9 +41,9 @@ export function groupStories(stories: Story[]): Group[] {
     const url = canonicalUrl(item.canonical_url);
     if (!url || links.has(url)) continue;
     links.add(url);
-    const name = item.event_name || item.title;
+    const name = item.event_name || item.translated_title || item.title;
     // A correction, award or cancellation is never folded into an earlier plan.
-    const key = [item.country, item.stage, item.event_name ? "event" : item.published_at, name.replace(/\s+/g, "").toLowerCase()].join(
+    const key = [item.country, item.stage, item.event_name ? "event" : item.published_at, (item.event_name || item.title).replace(/\s+/g, "").toLowerCase()].join(
       "|",
     );
     const group = groups.get(key);

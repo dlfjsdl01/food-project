@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Digests } from "@/components/dashboard/period-summary";
+import { Digests, OverseasBrief } from "@/components/dashboard/period-summary";
 import { Choice, Editor, fieldClass, NewsList } from "@/components/news/news-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -53,7 +53,11 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
   if (val("country")) query = query.eq("country", val("country"));
   if (val("category")) query = query.eq("category", val("category"));
   if (val("stage")) query = query.eq("stage", val("stage"));
-  if (q) query = query.ilike("title", "%" + q.replace(/[\\%_]/g, (letter) => "\\" + letter) + "%");
+  if (q) {
+    const term = q.replace(/[^\p{L}\p{M}\p{N} ]/gu, " ").trim().replace(/\s+/g, "%");
+    if (term) query = query.or(["title", "translated_title", "event_name"].map(k => k + ".ilike.%" + term + "%").join(","));
+    else query = query.ilike("title", "%" + q.replace(/[\\%_]/g, c => "\\" + c) + "%");
+  }
   if (favorited && favorites.size) query = query.in("id", [...favorites]);
   const size = 30;
   const list = favorited && !favorites.size
@@ -121,6 +125,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
         : brief && (
           <Card className="gap-3 p-4">
             <h2 className="font-semibold">전체 소식 요약 · {to} 기준</h2>
+            <OverseasBrief news={brief} />
             <Digests news={brief} />
           </Card>
         )}
@@ -136,7 +141,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
           종료일<input className={fieldClass} name="to" type="date" max={today} defaultValue={to} />
         </label>
         <label className="grid min-w-0 gap-1 text-sm">
-          제목 검색<input type="search" className={fieldClass} name="q" defaultValue={q} maxLength={80} />
+          제목·한글 번역 검색<input type="search" className={fieldClass} name="q" defaultValue={q} maxLength={80} />
         </label>
         <label className="col-span-2 flex min-h-11 items-center gap-2 sm:col-span-1">
           <input type="checkbox" className="size-5" name="favorite" value="1" defaultChecked={favorited} />즐겨찾기만
