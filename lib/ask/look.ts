@@ -180,6 +180,17 @@ async function values(desk: Desk, items: Item[], plan: Plan): Promise<Found> {
     if (s.from > desk.today) return forecast(desk, items);
   }
   const when = plan.when[0];
+  if (plan.magnitude && plan.when.length === 1 && when.kind !== "day" && !plan.rank) {
+    const rows = await pairs(desk, items, when);
+    if (!rows.length)
+      return say(desk, "answered", "변화율을 계산할 자료가 부족합니다.", "기간의 처음과 마지막을 같은 기준으로 비교할 수 없습니다.", keysFor(items[0]));
+    const results = rows.map(({ item, then, now }) => {
+      const ch = moved(now.value, then.value);
+      const description = !ch ? "변화율을 계산할 수 없습니다" : ch.dir === "flat" ? "거의 그대로입니다" : `${pctOf(ch)} ${did(ch.dir)}습니다`;
+      return `${item.name}${topicParticle(item.name)} ${description}.`;
+    });
+    return say(desk, "answered", results[0], results.slice(1).join(" "), keysFor(items[0]), pairTable(rows, "같은 기간의 변화율", null));
+  }
   if (items.length === 1 && plan.when.length === 1) return asked(when, desk.input.date) && when.kind !== "day" ? overRange(desk, items[0], when, plan.rank) : onDay(desk, items[0], when);
   if (plan.when.length === 1) return together(desk, items, when);
   return sideBySide(desk, items, plan.when);
@@ -352,7 +363,7 @@ async function pairs(desk: Desk, items: Item[], when: When): Promise<Pair[]> {
 }
 
 function pairTable(rows: Pair[], title: string, days: number | null): Evidence {
-  const columns = days ? [agoLabel(days).replace(" 전", rows.every((r) => r.latest) ? " 전" : " 앞"), rows.every((r) => r.latest) ? "지금" : "마지막"] : ["처음", "마지막"];
+  const columns = days && rows.every((r) => r.latest) ? [agoLabel(days), "지금"] : ["처음", "마지막"];
   const dates = new Set(rows.map((p) => `${p.then.date}|${p.now.date}`));
   const shared = dates.size === 1;
   return {

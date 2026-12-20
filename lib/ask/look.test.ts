@@ -61,6 +61,22 @@ describe("달력에 명시된 기간", () => {
   });
 });
 
+it("변화폭은 원인 설명 없이 같은 두 날짜의 표와 같은 수치로 답한다", async () => {
+  const raw = JSON.stringify({ kind: "why", items: ["cn.jinxiang.ybhj", "at.peeled"], when: ["latest"] });
+  const p = readPlan(raw, desk.today, "최근 한 달 동안 두 가격은 각각 얼마나 변했나요?")!;
+  expect(p.when).toEqual([{ kind: "past", days: 30 }]);
+  const f = await look(desk, p);
+  expect(f.kind).toBe("said");
+  expect(text(f)).not.toMatch(/까닭|이유/);
+  expect(table(f)?.sub).toContain("12월 15일");
+  for (const row of table(f)!.rows) {
+    expect(text(f)).toContain(row.cells[0].text);
+    expect(text(f)).toContain(row.cells[2].change!.text.match(/[\d.]+%/)![0]);
+  }
+  expect(readPlan(raw, desk.today, "왜 올랐고 얼마나 올랐나요?")?.kind).toBe("why");
+  expect(readPlan('{"kind":"forecast"}', desk.today, "얼마나 오를까요?")?.kind).toBe("forecast");
+});
+
 describe("a period", () => {
   it("leaves out a partly collected day", async () => {
     const f = await ask({ kind: "value", items: ["at.peeled"], when: ["2026"], rank: "high" });

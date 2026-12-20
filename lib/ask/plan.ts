@@ -36,6 +36,7 @@ export const NOT_KEPT = ["purchase", "company_stock", "customer", "other"] as co
 
 export type Plan = {
   kind: (typeof KINDS)[number];
+  magnitude?: boolean;
   items: string[];
   when: When[];
   rank: "high" | "low" | null;
@@ -123,8 +124,16 @@ export function readPlan(reply: string, today: string, question = ""): Plan | nu
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   let kind = one(raw.kind, KINDS);
   if (!kind) return null;
+  // Distinguish the size of a change from its cause. Never reclassify a refusal.
+  const compact = question.replace(/\s/g, "");
+  const magnitude = (kind === "why" || kind === "value") &&
+    !/왜|이유|원인|까닭|전망|예측|앞으로|오를까|내릴까/.test(compact) &&
+    /얼마나(?:변|달라|올|내|떨어|증가|감소|늘|줄|움직)|몇(?:%|퍼센트)|변동률|증감률|변화율/.test(compact);
+  if (magnitude) kind = "value";
   const specified = kind === "value" || kind === "imports" || kind === "why" ? calendarPeriod(question, today) : null;
   const when = specified ? [specified] : list(raw.when).map((code) => parseWhen(code, today));
+  if (magnitude && !specified && when.length <= 1 && /최근(?:한달|1개월|30일)/.test(compact))
+    when.splice(0, when.length, { kind: "past", days: 30 });
   if (when.includes(null)) return null;
   const items = list(raw.items).filter((c) => itemOf(c) || c === "imports");
   if (kind === "value" && items.length && items.every((c) => c === "imports")) kind = "imports";
@@ -137,6 +146,7 @@ export function readPlan(reply: string, today: string, question = ""): Plan | nu
   if (kind === "explain" && !topic) return null;
   return {
     kind,
+    ...(magnitude ? { magnitude: true } : {}),
     items: [...new Set(items)],
     when: when.length ? (when as When[]) : [{ kind: "latest" }],
     rank: one(raw.rank, ["high", "low"]),
