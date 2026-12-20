@@ -62,5 +62,7 @@ describe("해외 뉴스", () => {
     expect(brief.stories[0].name).toBe("마늘 수확");
     expect(brief.stories[0].lead.canonical_url).toBe(viStory.url);
     expect(brief.quotes.map(r => r.price)).toEqual(["1.40–1.60"]);
+    expect(overseasBrief(groups, "2026-12-20", [], "error").quoteStatus).toBe("error");
+    expect(overseasBrief(groups, "2026-12-20", [], "empty").quoteStatus).toBe("empty");
   });
 });

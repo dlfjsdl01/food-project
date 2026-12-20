@@ -55,7 +55,10 @@ export async function loadBrief(db: SupabaseClient, date: string, admin: boolean
   const [daily, weekly] = await Promise.all([make(1), make(7)]);
   return {
     groups,
-    overseas: overseasBrief(groupStories(rows.filter((r) => isBriefingCategory(r.category))), date, (prices.data ?? []) as unknown as Quote[]),
+    overseas: overseasBrief(
+      groupStories(rows.filter((r) => isBriefingCategory(r.category))), date, (prices.data ?? []) as unknown as Quote[],
+      prices.error ? "error" : (prices.data ?? []).length ? "ok" : "empty",
+    ),
     daily,
     weekly,
     states: (states.data ?? []) as FeedState[],

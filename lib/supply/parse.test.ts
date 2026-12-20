@@ -47,6 +47,18 @@ describe("supply sheet input", () => {
     expect(parseSupply({ ...filled, published_on: "2026-02-30" }).errors.published_on).toBe("발표일을 입력하세요.");
   });
 
+  it("rejects malformed thousands separators and keeps decimal precision", () => {
+    for (const raw of ["1,5", "0,005", "1e6", "0x12", "1,25.5"]) {
+      expect(parseSupply({ ...filled, production: raw }).errors.production).toBeDefined();
+    }
+    expect(parseSupply({ ...filled, wholesale_price: "1,100.25~1,200.725" }).row)
+      .toMatchObject({ wholesale_price: 1100.25, wholesale_price_high: 1200.725 });
+    expect(parseSupply({ ...filled, production: "1,,285" }).errors.production).toBeDefined();
+    expect(parseSupply({ ...filled, production: "12,85" }).errors.production).toBeDefined();
+    expect(parseSupply({ ...filled, yield_per_mu: "1.2875" }).row?.yield_per_mu).toBe(1.2875);
+    expect(parseSupply({ ...filled, wholesale_price: "8,61" }).errors.wholesale_price).toBeDefined();
+  });
+
   it("needs at least one number", () => {
     const blank = Object.fromEntries(Object.entries(filled).map(([k, v]) => [k, ["meeting", "published_on"].includes(k) ? v : ""])) as SupplyValues;
     expect(parseSupply(blank).errors.production).toBe("숫자를 하나 이상 입력하세요.");

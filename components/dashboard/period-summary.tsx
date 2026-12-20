@@ -1,29 +1,10 @@
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
-import { dataStatus, type Group, weekStart } from "@/lib/supply-news/model";
+import { dataStatus, weekStart } from "@/lib/supply-news/model";
 import type { MorningNews } from "@/lib/supply-news/read";
 import { todayKst } from "@/lib/supply-news/model";
 
-export function SourceLinks({ group }: { group: Group }) {
-  return (
-    <div className="flex min-w-0 max-w-full flex-wrap gap-x-4 [overflow-wrap:anywhere]">
-      {group.links.map((story, i) => (
-        <a
-          key={story.id}
-          className="inline-flex min-h-11 max-w-full min-w-0 items-center text-sm font-medium text-line-now underline underline-offset-4"
-          href={story.canonical_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          referrerPolicy="no-referrer"
-          aria-label={story.source + " 원문 새 창에서 열기 · " + story.title}
-        >
-          {story.source}
-          {group.links.filter((x) => x.source === story.source).length > 1 ? " " + (i + 1) : ""} ↗
-        </a>
-      ))}
-    </div>
-  );
-}
+import { SourceLinks } from "@/components/news/source-links";
 
 export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
   const { overseas: b, date } = news;
@@ -55,7 +36,8 @@ export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
           </a>)}
         </div>
       )}
-      {!b.count && !b.quotes.length && <p className="text-sm">같은 기간에 확인된 산지 시세가 없습니다.</p>}
+      {b.quoteStatus === "error" && <p className="text-sm" role="status">중국 산지 시세를 불러오지 못했습니다. 잠시 후 다시 시도하세요.</p>}
+      {b.quoteStatus === "empty" && <p className="text-sm">같은 기간에 확인된 중국 산지 시세 자료가 없습니다.</p>}
       {b.count > 0 && <p className="text-sm text-muted-foreground">국가별 주요 소식 {b.stories.length}건 · 기사별 요약과 원문을 토대로 구성</p>}
     </section>
   );

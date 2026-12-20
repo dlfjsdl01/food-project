@@ -5,18 +5,13 @@ import { Digests, OverseasBrief } from "@/components/dashboard/period-summary";
 import { Choice, DateField, Editor, fieldClass, NewsList } from "@/components/news/news-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { categories, countries, dateOk, groupStories, stages, type Story, todayKst } from "@/lib/supply-news/model";
+import { categories, countries, dateOk, feedDelay, groupStories, stages, type Story, todayKst } from "@/lib/supply-news/model";
 import { columns, loadBrief } from "@/lib/supply-news/read";
 import { createClient } from "@/lib/supabase/server";
 import { feeds } from "@/supabase/functions/_shared/news.ts";
 
 export const metadata: Metadata = { title: "마늘 뉴스 · 마늘 모니터링 시스템" };
 const messages: Record<string, string> = {
-  saved: "저장했습니다.",
-  invalid: "원문 주소와 필수 항목, 날짜를 확인하세요.",
-  failed: "저장하지 못했습니다. 관리자 권한을 확인하세요.",
-  duplicate: "이미 등록된 원문 주소입니다.",
-  note: "소식은 저장했지만 메모는 저장하지 못했습니다.",
   favorite: "즐겨찾기를 저장하지 못했습니다.",
 };
 const stamp = (time: string | null) =>
@@ -93,6 +88,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
             <h2 className="font-semibold">자동 수집 · 한국 시간 06시, 13시, 18시부터 순차 확인</h2>
             {!brief || brief.statusError ? <p>수집 상태를 읽을 수 없습니다.</p> : feeds.map((feed) => {
               const s = brief.states.find((f) => f.id === feed.key);
+              const delay = s && feedDelay(s);
               return (
                 <div className="flex min-w-0 flex-wrap justify-between gap-1 border-t pt-2 text-sm [overflow-wrap:anywhere]" key={feed.key}>
                   <a
@@ -113,6 +109,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
                         ? "수집 중"
                         : "대기"}
                     </p>
+                    {delay && <p className="font-semibold text-warning">! {delay}</p>}
                     <p className="text-muted-foreground">마지막 성공 {stamp(s?.last_success ?? null)}</p>
                   </div>
                 </div>
@@ -129,7 +126,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
             <Digests news={brief} />
           </Card>
         )}
-      <form className="grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-3">
+      <form key={url(page)} className="grid min-w-0 grid-cols-1 items-end gap-3 min-[23rem]:grid-cols-2 sm:grid-cols-3">
         {manage && <input type="hidden" name="manage" value="1" />}
         <Choice all name="country" title="국가" options={countries} value={val("country")} />
         <Choice all name="category" title="주제" options={categories} value={val("category")} />

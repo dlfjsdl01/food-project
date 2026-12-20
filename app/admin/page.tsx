@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CollectorJobs, type CollectorJob } from "@/components/admin/collector-jobs";
+import { CollectorAutoRefresh } from "@/components/admin/collector-auto-refresh";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "수집 상태 · 마늘 모니터링 시스템" };
@@ -20,7 +22,6 @@ type StatusRow = {
 };
 type Snapshot = {
   sources: StatusRow[];
-  jobs: CollectorJob[];
   gaps: { label: string; days: string[] }[];
   kamis_last: (string | null)[];
   specs: number;
@@ -43,16 +44,33 @@ function ranges(values: string[]): string[] {
   return out;
 }
 
-export default async function AdminPage() {
+type AdminSearchParams = { status?: string; source?: string; page?: string };
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<AdminSearchParams> }) {
+  const params = await searchParams;
   const db = await createClient();
   const { data: auth } = await db.auth.getClaims();
   if (!auth?.claims) redirect("/login");
   if ((auth.claims as Claim).app_metadata?.role !== "admin") notFound();
 
-  const { data, error } = await db.rpc("collector_admin_status");
-  if (error || !data) throw new Error("관리자 상태를 읽지 못했습니다.");
-  const snapshot = data as Snapshot;
+  const status = ["pending", "running", "failed"].includes(params.status ?? "") ? params.status! : "";
+  const source = typeof params.source === "string" && Object.hasOwn(labels, params.source) ? params.source : "";
+  const page = Math.max(1, Math.min(10000, Number.parseInt(params.page ?? "1", 10) || 1));
+  const [summary, jobsResult] = await Promise.all([
+    db.rpc("collector_admin_status"),
+    db.rpc("collector_admin_jobs", { p_status: status, p_source: source, p_offset: (page - 1) * 100, p_limit: 100 }),
+  ]);
+  if (summary.error || !summary.data) throw new Error("관리자 상태를 읽지 못했습니다.");
+  const snapshot = summary.data as Snapshot;
   const failed = snapshot.sources.reduce((sum, row) => sum + row.failed_count, 0);
+  const jobsPage = jobsResult.error ? null : jobsResult.data as { jobs: CollectorJob[]; has_more: boolean } | null;
+  const filterUrl = (nextPage: number) => {
+    const q = new URLSearchParams();
+    if (status) q.set("status", status);
+    if (source) q.set("source", source);
+    if (nextPage > 1) q.set("page", String(nextPage));
+    return "/admin" + (q.size ? "?" + q : "") + "#jobs";
+  };
   return (
     <main className="mx-auto grid max-w-[1168px] grid-cols-1 gap-5 px-4 py-6 text-base [overflow-wrap:anywhere] sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -104,11 +122,39 @@ export default async function AdminPage() {
           ))}
         </CardContent>
       </Card>
-      <Card>
+      <Card id="jobs" className="min-w-0 scroll-mt-3">
         <CardHeader><CardTitle>수집·재시도 현황</CardTitle></CardHeader>
         <CardContent className="grid min-w-0 grid-cols-1 gap-3">
-          <p className="text-sm text-muted-foreground">최근 변경된 미완료 작업 100건까지 표시합니다. 시각은 한국 시간이며 재등록 가능 시각은 실제 실행 시각과 다를 수 있습니다.</p>
-          <CollectorJobs jobs={snapshot.jobs} labels={labels} formatRunAfter={(value) => kst.format(new Date(value))} />
+          <p className="text-sm text-muted-foreground">상태와 원천을 골라 볼 수 있습니다. 시각은 한국 시간이며 재등록 가능 시각은 실제 실행 시각과 다를 수 있습니다.</p>
+          <form action="/admin#jobs" key={filterUrl(page)} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3" aria-label="수집 작업 필터">
+            <label className="min-w-0">상태
+              <select name="status" defaultValue={status} className="mt-1 block min-h-11 w-full min-w-0 rounded-md border bg-card px-3 text-base">
+                <option value="">전체</option><option value="pending">대기</option>
+                <option value="running">수집 중</option><option value="failed">실패</option>
+              </select>
+            </label>
+            <label className="min-w-0">원천
+              <select name="source" defaultValue={source} className="mt-1 block min-h-11 w-full min-w-0 rounded-md border bg-card px-3 text-base">
+                <option value="">전체</option>
+                {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <Button className="h-auto min-h-11 self-end whitespace-normal" type="submit">필터 적용</Button>
+          </form>
+          <CollectorAutoRefresh />
+          {!jobsPage ? <p role="alert">작업 목록을 불러오지 못했습니다. 잠시 뒤 새로고침하세요.</p> : (
+            <>
+              <nav className="flex flex-wrap items-center justify-between gap-3" aria-label="수집 작업 페이지">
+                {page > 1 && <Link href={filterUrl(page - 1)} className="inline-flex min-h-11 items-center underline">이전 100건</Link>}
+                <span>{page}페이지 · {jobsPage.jobs.length}건</span>
+                {jobsPage.has_more && <Link href={filterUrl(page + 1)} className="inline-flex min-h-11 items-center underline">다음 100건</Link>}
+              </nav>
+              {jobsPage.jobs.length ? (
+                <CollectorJobs jobs={jobsPage.jobs} labels={labels} formatRunAfter={(value) => kst.format(new Date(value))} />
+              ) : <p>조건에 맞는 작업이 없습니다. <Link className="inline-flex min-h-11 items-center underline" href="/admin#jobs">전체 보기</Link></p>}
+              {jobsPage.has_more && <Link href={filterUrl(page + 1)} className="inline-flex min-h-11 items-center underline">다음 100건 보기</Link>}
+            </>
+          )}
         </CardContent>
       </Card>
     </main>

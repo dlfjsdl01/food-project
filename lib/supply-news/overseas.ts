@@ -6,7 +6,7 @@ export type Quote = {
   china_articles: { url: string } | null;
 };
 
-export function overseasBrief(groups: Group[], date: string, prices: Quote[]) {
+export function overseasBrief(groups: Group[], date: string, prices: Quote[], quoteStatus: "ok" | "empty" | "error" = prices.length ? "ok" : "empty") {
   const week = weekStart(date);
   const overseas = groups.filter(({ lead }) =>
     lead.country !== "한국" && lead.status === "published" && lead.published_at <= date
@@ -44,5 +44,6 @@ export function overseasBrief(groups: Group[], date: string, prices: Quote[]) {
     countries: sources.size,
     stories: [...sources.values()].slice(0, 4),
     quotes: shown,
+    quoteStatus: quoteStatus === "error" ? "error" : shown.length ? "ok" : "empty",
   };
 }

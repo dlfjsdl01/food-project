@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { groupStories, periodGroups, type Story } from "./model";
+import { dataStatus, feedDelay, groupStories, periodGroups, type Story } from "./model";
 const a: Story = {
   id: "1",
   title: "마늘 계획",
@@ -35,4 +35,13 @@ it("수급 브리핑에서 재배·기술 같은 확장 주제를 제외하고 �
   expect(periodGroups([a, broad], "2026-12-18", 1)).toHaveLength(1);
   expect(groupStories([a, broad])).toHaveLength(2);
   expect(periodGroups([{ ...broad, category: "가격" }], "2026-12-18", 7)).toHaveLength(1);
+});
+
+it("장기 지연과 수집 중 멈춤을 관리 화면과 아침 화면 모두에서 알린다", () => {
+  const now = Date.parse("2026-12-20T00:00:00Z");
+  const feed = { id: "press", state: "running", tried_at: "2026-12-19T23:49:00Z", last_success: null, matched: null, reason: null, attempts: 1 };
+  expect(feedDelay(feed, now)).toContain("10분");
+  expect(feedDelay({ ...feed, tried_at: "2026-12-18T23:00:00Z" }, now)).toContain("24시간");
+  expect(feedDelay({ ...feed, state: "ok" }, now)).toBeNull();
+  expect(dataStatus([feed], 1, new Date(now))).toContain("확인 필요");
 });

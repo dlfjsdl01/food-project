@@ -56,12 +56,19 @@ export function periodGroups(rows: Story[], day: string, days: 1 | 7) {
   const from = days === 1 ? day : weekStart(day);
   return groupStories(rows.filter((r) => r.status === "published" && isBriefingCategory(r.category) && r.published_at >= from && r.published_at <= day));
 }
+export function feedDelay(feed: FeedState, now = Date.now()) {
+  if (!feed.tried_at) return null;
+  const age = now - Date.parse(feed.tried_at);
+  if (age > 24 * 3600000) return "24시간 이상 수집 시도 없음";
+  if (age > 15 * 3600000) return "정기 수집 지연";
+  if (feed.state === "running" && age > 10 * 60000) return "수집 시작 후 10분 경과";
+  if (feed.last_success && now - Date.parse(feed.last_success) > 24 * 3600000) return "마지막 성공 후 24시간 경과";
+  return null;
+}
+
 export function dataStatus(feeds: FeedState[], count: number, now = new Date()) {
   if (!feeds.length || !feeds.some((f) => f.tried_at)) return "첫 수집 대기 중";
-  const problem = feeds.filter((f) =>
-    f.state === "error" || (f.state === "running" && f.tried_at && now.getTime() - Date.parse(f.tried_at) > 10 * 60000) ||
-    (f.tried_at && now.getTime() - Date.parse(f.tried_at) > 15 * 3600000)
-  );
+  const problem = feeds.filter((f) => f.state === "error" || feedDelay(f, now.getTime()));
   if (problem.length) return "수집처 " + problem.length + "곳 확인 필요 · 기존 소식 표시";
   if (feeds.some((f) => f.state !== "ok")) return "일부 수집처 확인 중";
   return count ? "수집처 " + feeds.length + "곳 확인" : "새 마늘 소식 없음";

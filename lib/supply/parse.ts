@@ -26,6 +26,14 @@ export type SupplyRow = {
 } & Record<SupplyNumberName, number | null>;
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const PLAIN_NUMBER = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const GROUPED_NUMBER = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+
+function numberOf(raw: string): number | null {
+  if (!PLAIN_NUMBER.test(raw) && !GROUPED_NUMBER.test(raw)) return null;
+  const value = Number(raw.replaceAll(",", ""));
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
 
 /** The month whose wholesale price a meeting's sheet reports: the month before the meeting. */
 export function priceMonthOf(meeting: string): string {
@@ -55,18 +63,24 @@ export function parseSupply(values: SupplyValues): { row: SupplyRow | null; erro
   const numbers = {} as Record<SupplyNumberName, number | null>;
   let priceHigh: number | null = null;
   for (const f of SUPPLY_NUMBERS) {
-    let raw = values[f.name].trim().replace(/,/g, "");
-    const range = f.name === "wholesale_price" ? /^([\d.]+)\s*[-–~～]\s*([\d.]+)$/.exec(raw) : null;
-    if (range && Number(range[1]) < Number(range[2])) {
-      raw = range[1];
-      priceHigh = Number(range[2]);
+    let raw = values[f.name].trim();
+    const range = f.name === "wholesale_price" ? /^(.+?)\s*[-–~～]\s*(.+)$/.exec(raw) : null;
+    if (range) {
+      const low = numberOf(range[1].trim());
+      const high = numberOf(range[2].trim());
+      if (low != null && high != null && low < high) {
+        raw = range[1].trim();
+        priceHigh = high;
+      } else {
+        errors[f.name] = "0 이상의 숫자 범위는 작은 값-큰 값으로 넣으세요.";
+      }
     }
     if (raw === "") {
       numbers[f.name] = null;
       continue;
     }
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0) errors[f.name] = "0 이상의 숫자를 넣으세요.";
+    const n = numberOf(raw);
+    if (n == null) errors[f.name] = errors[f.name] ?? "소수는 점(1.5), 천 단위는 쉼표(1,000)로 입력하세요.";
     else numbers[f.name] = n;
   }
   if (!SUPPLY_NUMBERS.some((f) => numbers[f.name] != null) && !Object.keys(errors).length) errors.production = "숫자를 하나 이상 입력하세요.";
