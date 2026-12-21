@@ -199,6 +199,8 @@ const CALL_RESERVE_MS = 8_000;
 const MAX_ATTEMPTS = 6;
 /** The recovery view supplies later batches, including legacy installations. */
 const BACKFILL_DAYS_PER_PLAN = 14;
+/** A recovery tick always gives the latest seven calendar days a chance first. */
+const RECENT_RECOVERY_DAYS = 7;
 
 /** The insight waits this long after a refresh begins, so the morning's figures are in. */
 const INSIGHT_DELAY_MIN = 20;
@@ -313,11 +315,11 @@ export async function plan(store: Store, now: Date): Promise<boolean> {
 
 function refreshJobs(today: string): NewJob[] {
   const jobs: NewJob[] = [];
-  for (let back = 2; back >= 0; back--) {
+  for (let back = RECENT_RECOVERY_DAYS - 1; back >= 0; back--) {
     const date = addDays(today, -back);
     jobs.push({ job_key: `at:${date}`, source: "at", lane: "datagokr", params: { date }, priority: PRIORITY.refresh, sort_key: date });
   }
-  const from = addDays(today, -14);
+  const from = addDays(today, -14); // Keep a survey baseline around holidays and the empty-response guard.
   for (const s of KAMIS_SERIES) {
     jobs.push({
       job_key: `kamis:${s.kind}:${s.item}:recent`,
@@ -453,7 +455,7 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
         if ((await store.bumpUsage(api, today(), 1)) > DAILY_LIMITS[api]) throw new QuotaError(api);
         lastCall = deps.now();
         const domestic = api === "at-trades" || api.startsWith("kamis-");
-        const limit = domestic ? 55_000 : 20_000;
+        const limit = domestic ? 63_000 : 20_000;
         const available = ctx.timeLeft() - 3_000; // leave room to persist the cursor
         if (available < 1_000) throw new BudgetError();
         const allowed = Math.min(limit, available);
@@ -469,7 +471,11 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
         }
       };
       let res = await request();
-      if (res.status === 429 && ctx.timeLeft() > 12_000) {
+      // data.go.kr's gateway can answer 502/503/504 before the upstream has
+      // finished. One bounded retry avoids marking a healthy source as lost,
+      // while the normal job backoff still limits a persistent outage.
+      const gateway = (api === "at-trades" || api.startsWith("kamis-")) && [502, 503, 504].includes(res.status);
+      if ((res.status === 429 && ctx.timeLeft() > 12_000) || (gateway && ctx.timeLeft() >= 71_000)) {
         await deps.sleep(5_000);
         res = await request();
       }
@@ -506,11 +512,15 @@ async function runLane(lane: LaneName, deps: CollectorDeps, started: number, dea
       const final = job.attempts >= MAX_ATTEMPTS;
       const backoff = Math.min(5 * 60_000 * 2 ** (job.attempts - 1), 6 * 60 * 60_000);
       await store.fail(job, message, new Date(deps.now() + backoff), final);
-      // Do not fan out an upstream outage across hundreds of historical dates.
-      // Other sources still get a turn in this tick.
-      if (job.source === "at" || job.source === "kamis") excluded.add(job.source);
       report.failed++;
       report.errors.push(`${job.job_key}: ${message}`);
+      // Do not fan out an upstream outage across hundreds of historical dates.
+      // Other sources still get a turn in this tick.
+      if (job.source === "at" || job.source === "kamis") {
+        excluded.add(job.source);
+        // A slow gateway response leaves too little time for another full domestic call.
+        if (ctx.timeLeft() < 35_000) break;
+      }
     }
     if (lane === "ai") break;
   }
@@ -567,6 +577,10 @@ const HANDLERS: Record<Source, Handler> = {
 
   async kamis(job, ctx) {
     const p = job.params as { kind: KamisKind; item: string; from: string; to: string; page?: number };
+    if (job.job_key.endsWith(":recent") && (p.page ?? 1) === 1 && p.to < ctx.today()) {
+      p.to = ctx.today();
+      p.from = addDays(p.to, -14);
+    }
     for (let page = p.page ?? 1; ; page++) {
       if (ctx.timeLeft() < CALL_RESERVE_MS) return "partial";
       const url = dataGoKrUrl(URLS.kamis(p.kind), ctx.keys.dataGoKr, {

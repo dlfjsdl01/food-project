@@ -84,7 +84,7 @@ export function supabaseStore(db: SupabaseClient): Store {
       check(await db.rpc("replace_at_market_day", { p_date: date, p_market: market, p_rows: rows }), "replace_at_market_day");
     },
     async upsertKamis(rows) {
-      await upsert("kamis_prices", rows, "survey_date,kind,item_code,variety_name,grade_name,market_code");
+      await upsert("kamis_prices", rows.map((r) => ({ ...r, price_origin: "api" })), "survey_date,kind,item_code,variety_name,grade_name,market_code");
     },
     async upsertFx(rows) {
       await upsert("fx_rates", rows, "rate_date,currency");

@@ -242,8 +242,10 @@ describe("plan", () => {
     const keys = [...store.jobs.keys()];
     expect(keys).toContain("at:2024-01-01");
     expect(store.jobs.get("at:2024-01-01")).toMatchObject({ priority: 100, params: { date: "2024-01-01", backfill: true } });
-    // the last three days are refreshed, not backfilled
+    // the latest seven days are refreshed, not backfilled
     expect(store.jobs.get("at:2026-12-18")).toMatchObject({ priority: 10, params: { date: "2026-12-18" } });
+    expect(store.jobs.get("at:2026-12-12")).toMatchObject({ priority: 10, params: { date: "2026-12-12" } });
+    expect(store.jobs.has("at:2026-12-11")).toBe(false);
     expect(store.jobs.get("at:2026-12-16")!.params).not.toHaveProperty("backfill");
     expect(store.jobs.get("kamis:wholesale:258:recent")!.params).toEqual({ kind: "wholesale", item: "258", from: "2026-12-04", to: "2026-12-18" });
     expect(store.jobs.get("kamis:retail:258:2024-01")!.params).toEqual({ kind: "retail", item: "258", from: "2024-01-01", to: "2024-01-31" });
@@ -389,6 +391,35 @@ describe("data.go.kr lane", () => {
     }
     expect(store.jobs.get("kamis:retail:258:recent")).toMatchObject({ status: "failed", attempts: 6 });
     expect(store.kamis).toHaveLength(0);
+  });
+
+  it("retries a gateway timeout once, then leaves the job for bounded backoff", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
+    await seedOnly(store, [{ job_key: "kamis:retail:258:recent", source: "kamis", lane: "datagokr", params: { kind: "retail", item: "258", from: "2026-12-12", to: "2026-12-18" }, priority: 10, sort_key: "" }]);
+    const http = fakeHttp(clock, [() => ({ status: 504, text: "gateway timeout" })]);
+
+    await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
+
+    expect(http.calls).toHaveLength(2);
+    expect(store.jobs.get("kamis:retail:258:recent")).toMatchObject({ status: "pending", attempts: 1 });
+    expect(store.jobs.get("kamis:retail:258:recent")!.last_error).toContain("HTTP 504");
+  });
+
+  it("preserves a slow 504 as a failure without retrying at the tail of a tick", async () => {
+    const clock = { t: KST_0930_DEC18 };
+    const store = new FakeStore(clock);
+    await store.setState("plan", { seeded: true, slot: "2026-12-18T09", chinaHour: "2026-12-18T09", customsDay: "2026-12-18" });
+    await seedOnly(store, [{ job_key: "kamis:retail:258:recent", source: "kamis", lane: "datagokr", params: { kind: "retail", item: "258", from: "2026-12-12", to: "2026-12-18" }, priority: 10, sort_key: "" }]);
+    const http = fakeHttp(clock, [() => { clock.t += 60_000; return { status: 504, text: "gateway timeout" }; }]);
+
+    const report = await runTick(deps(store, http, clock, { lanes: ["datagokr"] }));
+
+    expect(report.lanes.datagokr.failed).toBe(1);
+    expect(http.calls).toHaveLength(1);
+    expect(store.jobs.get("kamis:retail:258:recent")).toMatchObject({ status: "pending", attempts: 1 });
+    expect(store.jobs.get("kamis:retail:258:recent")!.last_error).toContain("HTTP 504");
   });
 
   it("preserves a waiting retry across a refresh slot and revives a due historical job", async () => {
@@ -764,6 +795,6 @@ it("allows a slow domestic request but preserves its retry and market cursor", a
     throw new Error("TimeoutError");
   };
   await runTick(deps(store,http,clock,{lanes:["datagokr"]}));
-  expect(observed).toBe(55000);
+  expect(observed).toBe(63000);
   expect(store.jobs.get("at:2026-12-17")).toMatchObject({status:"pending",attempts:1,params:{next:8}});
 });

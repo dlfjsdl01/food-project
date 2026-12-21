@@ -3,10 +3,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 
 export type CollectorJob = {
   source: string;
-  status: "pending" | "running" | "failed";
+  status: "pending" | "running" | "failed" | "recovered";
   attempts: number;
+  confirmed_rows?: number | null;
   run_after: string;
   updated_at: string;
+  state?: "수집 대기" | "재시도 대기" | "복구 확인" | null;
   target: string;
   reason: string | null;
 };
@@ -18,29 +20,32 @@ type CollectorJobsProps = {
 };
 
 function statusLabel(status: CollectorJob["status"]) {
-  return status === "failed" ? "재등록 대상" : status === "running" ? "수집 중" : "대기";
+  return status === "failed" ? "재시도 필요" : status === "running" ? "수집 중" : "재시도 대기";
 }
 
 function targetLabel(target: string) {
   return target?.replace("wholesale", "도매").replace("retail", "소매") ?? "—";
 }
 
-function Status({ status }: { status: CollectorJob["status"] }) {
-  return <Badge variant={status === "failed" ? "destructive" : "outline"}>{statusLabel(status)}</Badge>;
+function Status({ status, state }: { status: CollectorJob["status"]; state: CollectorJob["state"] }) {
+  if (state === "복구 확인") return <Badge variant="default">복구 확인</Badge>;
+  return <Badge variant={status === "failed" ? "destructive" : "outline"}>{state ?? statusLabel(status)}</Badge>;
 }
 
-const columns = ["원천", "대상", "상태", "원인", "시도", "다음 실행 가능 시각"] as const;
+const queueColumns = ["원천", "대상", "상태", "원인", "시도", "다음 실행 가능 시각"] as const;
 
 export function CollectorJobs({ jobs, labels, formatRunAfter }: CollectorJobsProps) {
+  const recovered = jobs[0]?.status === "recovered";
+  const columns = recovered ? ["원천", "대상", "상태", "복구 경로", "확인 건수", "확인 시각"] : queueColumns;
   // Use one set of values for the compact and table layouts.
   const rows = jobs.map((job, i) => ({
     key: job.source + job.updated_at + i,
     cells: [
       labels[job.source] ?? job.source,
       targetLabel(job.target),
-      <Status key="status" status={job.status} />,
+      <Status key="status" status={job.status} state={job.state} />,
       job.reason ?? "—",
-      `${job.attempts}/6`,
+      recovered ? (job.confirmed_rows ?? 0).toLocaleString("ko-KR") + "건" : `${job.attempts}/6`,
       job.status === "running" ? "—" : formatRunAfter(job.run_after),
     ],
   }));

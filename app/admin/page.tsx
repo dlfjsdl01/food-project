@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { marketUrl } from "@/supabase/functions/_shared/at_public";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CollectorJobs, type CollectorJob } from "@/components/admin/collector-jobs";
@@ -53,7 +54,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!auth?.claims) redirect("/login");
   if ((auth.claims as Claim).app_metadata?.role !== "admin") notFound();
 
-  const status = ["pending", "running", "failed"].includes(params.status ?? "") ? params.status! : "";
+  const status = ["pending", "running", "failed", "recovered"].includes(params.status ?? "") ? params.status! : "";
   const source = typeof params.source === "string" && Object.hasOwn(labels, params.source) ? params.source : "";
   const page = Math.max(1, Math.min(10000, Number.parseInt(params.page ?? "1", 10) || 1));
   const [summary, jobsResult] = await Promise.all([
@@ -63,7 +64,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (summary.error || !summary.data) throw new Error("관리자 상태를 읽지 못했습니다.");
   const snapshot = summary.data as Snapshot;
   const failed = snapshot.sources.reduce((sum, row) => sum + row.failed_count, 0);
-  const jobsPage = jobsResult.error ? null : jobsResult.data as { jobs: CollectorJob[]; has_more: boolean } | null;
+  const jobsPage = jobsResult.error ? null : jobsResult.data as { jobs: CollectorJob[]; has_more: boolean; at_public?: { trade_date: string; markets: number; rows: number }[] } | null;
   const filterUrl = (nextPage: number) => {
     const q = new URLSearchParams();
     if (status) q.set("status", status);
@@ -106,6 +107,21 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </Card>
         ))}
       </div>
+      {!!jobsPage?.at_public?.length && (
+        <Card>
+          <CardHeader><CardTitle>aT 공개 거래현황 · 정산 API 대조 대기</CardTitle></CardHeader>
+          <CardContent className="grid min-w-0 gap-2">
+            <p className="text-sm text-muted-foreground">공개표에서 마늘쫑을 제외한 내역입니다. 최근 7개 날짜까지 표시합니다.
+              집계 단위가 달라 정산 시세와 복구 건수에서 제외합니다. 날짜를 누르면 aT 원문이 열립니다.</p>
+            {jobsPage.at_public.map((day) => (
+              <a key={day.trade_date} className="flex min-h-11 flex-wrap items-center gap-x-3 border-t py-2 tabular-nums"
+                href={marketUrl(day.trade_date)} target="_blank" rel="noopener noreferrer">
+                <span className="underline">{day.trade_date} ↗</span><span>거래 시장 {day.markets}곳 · {day.rows}행</span>
+              </a>
+            ))}
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader><CardTitle>누락·미공시 후보</CardTitle></CardHeader>
         <CardContent className="grid min-w-0 grid-cols-1 gap-2">
@@ -125,12 +141,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <Card id="jobs" className="min-w-0 scroll-mt-3">
         <CardHeader><CardTitle>수집·재시도 현황</CardTitle></CardHeader>
         <CardContent className="grid min-w-0 grid-cols-1 gap-3">
-          <p className="text-sm text-muted-foreground">상태와 원천을 골라 볼 수 있습니다. 시각은 한국 시간이며 재등록 가능 시각은 실제 실행 시각과 다를 수 있습니다.</p>
+          <p className="text-sm text-muted-foreground">재시도 대기는 다시 수집할 예정인 작업입니다. 복구 확인에는 이력 기록을 시작한 뒤 새로 저장된 KAMIS 가격과
+            32개 시장의 마감 자료가 확인된 aT 거래만 표시합니다. 공식 웹에서 복구해도 API는 다시 확인합니다.
+            시각은 한국 시간이며 실제 실행 시각은 달라질 수 있습니다.</p>
           <form action="/admin#jobs" key={filterUrl(page)} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3" aria-label="수집 작업 필터">
             <label className="min-w-0">상태
               <select name="status" defaultValue={status} className="mt-1 block min-h-11 w-full min-w-0 rounded-md border bg-card px-3 text-base">
-                <option value="">전체</option><option value="pending">대기</option>
-                <option value="running">수집 중</option><option value="failed">실패</option>
+                <option value="">미완료 전체</option><option value="pending">대기</option>
+                <option value="running">수집 중</option><option value="failed">실패</option><option value="recovered">복구 확인</option>
               </select>
             </label>
             <label className="min-w-0">원천
@@ -141,6 +159,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             </label>
             <Button className="h-auto min-h-11 self-end whitespace-normal" type="submit">필터 적용</Button>
           </form>
+          <div className="flex flex-wrap gap-x-4 text-sm">
+            <Link href="/admin?status=recovered#jobs" className="inline-flex min-h-11 items-center underline">복구 확인 내역</Link>
+            <a href="https://at.agromarket.kr/domeinfo/marketTradeStatus.do" target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center underline">aT 도매시장 거래현황 ↗</a>
+          </div>
           <CollectorAutoRefresh />
           {!jobsPage ? <p role="alert">작업 목록을 불러오지 못했습니다. 잠시 뒤 새로고침하세요.</p> : (
             <>
