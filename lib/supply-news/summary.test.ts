@@ -35,6 +35,7 @@ describe("해외 뉴스", () => {
     }
     expect(titleFrom(result, viStory.title)).toBe("마늘 수확");
     expect(titleFrom({ translatedTitle: "시장 200톤" }, viStory.title)).toBeNull();
+    expect(titleFrom({ translatedTitle: "새 제목" }, "중국 마늘 생산 전망")).toBeNull();
   });
   it("베트남 가격 범위와 톤의 소수, 천 단위를 구분한다", () => {
     expect(vietnamFacts("320 hecta, 3.000 tấn tỏi tươi, 2.400 đến 2.500 tấn tỏi khô. Tỏi tươi 20 đến 30 nghìn đồng/kg"))

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withReportSummaries } from "./reports";
 import { overseasBrief, type Quote } from "./overseas";
 import { isBriefingCategory, weekStart } from "./model";
 import { cloudflare } from "@/lib/ask/ai";
@@ -17,7 +18,7 @@ export async function loadBrief(db: SupabaseClient, date: string, admin: boolean
       .order("price_date", { ascending: false }).order("region").limit(60),
   ]);
   if (stories.error) return null;
-  const rows = (stories.data ?? []) as Story[];
+  const rows = await withReportSummaries(db, (stories.data ?? []) as Story[], weekStart(date));
   const day = periodGroups(rows, date, 1);
   const week = periodGroups(rows, date, 7);
   const groups = groupStories(rows);

@@ -5,6 +5,7 @@ import type { MorningNews } from "@/lib/supply-news/read";
 import { todayKst } from "@/lib/supply-news/model";
 
 import { SourceLinks } from "@/components/news/source-links";
+import { StorySummary } from "@/components/news/story-summary";
 
 export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
   const { overseas: b, date } = news;
@@ -16,8 +17,8 @@ export function OverseasBrief({ news }: { news: NonNullable<MorningNews> }) {
       {b.stories.map(g => (
         <article className="grid min-w-0 grid-cols-1 gap-1 border-t pt-2" key={g.lead.id}>
           <strong>{g.lead.country} · {g.lead.category} · {g.lead.stage}</strong>
-          <p>{g.lead.summary_lines?.[0] ?? g.name}</p>
-          {g.lead.market_impact && <p className="text-sm">시장 영향 추정 · {g.lead.market_impact}</p>}
+          <h4 className="font-semibold">{g.lead.translated_title || g.name}</h4>
+          <StorySummary story={g.lead} />
           <div className="flex flex-wrap items-center gap-x-3 text-sm">
             {g.lead.published_at}<SourceLinks group={g} />
           </div>

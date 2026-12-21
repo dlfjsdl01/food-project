@@ -28,12 +28,17 @@ export async function POST(request: Request) {
   if (!ask || process.env.GARLIC_NEWS_AI === "0") return finish("exhausted");
   try {
     const body = await readArticle(article).catch(() => "");
+    const koreanTitle = /[가-힣]/.test(article.title);
+    if (koreanTitle && !body) return finish(bodyAllowed(article) ? "retry" : "title_only");
     const answer = await ask(newsSummaryPrompt(article.title, body), {
       maxTokens: body ? 900 : 160, signal: AbortSignal.timeout(32000),
     });
     const value = JSON.parse(answer.replace(/^```(?:json)?\s*|\s*```$/gi, ""));
     const checked = body ? validateNewsSummary(value, article.title + " " + body) : null;
-    if (checked) return finish("ready", checked);
+    if (checked) {
+      const result = koreanTitle ? { ...checked, translatedTitle: null } : checked;
+      return finish("ready", result);
+    }
     const translatedTitle = titleFrom(value, article.title);
     const retry = !translatedTitle || (bodyAllowed(article) && article.attempt < 3);
     return finish(retry ? "retry" : "title_only", translatedTitle ? { translatedTitle } : null);

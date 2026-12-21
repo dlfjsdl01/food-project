@@ -6,6 +6,7 @@ import { Choice, DateField, Editor, fieldClass, NewsList } from "@/components/ne
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { categories, countries, dateOk, feedDelay, groupStories, stages, type Story, todayKst } from "@/lib/supply-news/model";
+import { withReportSummaries } from "@/lib/supply-news/reports";
 import { columns, loadBrief } from "@/lib/supply-news/read";
 import { createClient } from "@/lib/supabase/server";
 import { feeds } from "@/supabase/functions/_shared/news.ts";
@@ -59,7 +60,7 @@ export default async function NewsPage({ searchParams }: PageProps<"/news">) {
     ? { data: [], error: null }
     : await query.order("published_at", { ascending: false }).order("id").range((page - 1) * size, page * size);
   const more = (list.data?.length ?? 0) > size;
-  const items = (list.data ?? []).slice(0, size) as Story[];
+  const items = await withReportSummaries(db, (list.data ?? []).slice(0, size) as Story[]);
   const groups = manage ? items.flatMap((item) => groupStories([item])) : groupStories(items);
   const notes = manage && items.length ? await db.from("news_notes").select("news_id,note").in("news_id", items.map((i) => i.id)) : null;
   const brief = await briefPromise;

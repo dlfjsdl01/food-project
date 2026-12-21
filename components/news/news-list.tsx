@@ -34,16 +34,21 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
         editing={!!item}
         translation={item && item.country !== "한국" ? (
           <>
+            {item.reportYear && (
+              <p className="text-muted-foreground sm:col-span-2">
+                수급표에서 가져온 전망입니다. 직접 수정해 저장하면 이후 수급표가 바뀌어도 관리자 작성 내용이 유지됩니다.
+              </p>
+            )}
             <label className="min-w-0 sm:col-span-2">
-              한글 제목 · AI 결과를 검토해 수정할 수 있습니다
-              <input className={fieldClass} name="translated_title" required defaultValue={item.translated_title ?? ""} maxLength={300} />
+              한글 제목
+              <input className={fieldClass} name="translated_title" required defaultValue={item.translated_title || (/[가-힣]/.test(item.title) ? item.title : "")} maxLength={300} />
             </label>
             <label className="min-w-0 sm:col-span-2">
               핵심 단락 한글 번역
               <textarea name="excerpt" className={fieldClass + " py-2"} rows={3} maxLength={1300} defaultValue={item.translated_excerpt ?? ""} />
             </label>
             <label className="min-w-0">
-              3줄 본문 요약 · 한 줄에 하나씩
+              핵심 요약 · 한 줄에 한 문장씩 3줄
               <textarea className={fieldClass + " py-2"} name="summary_lines" defaultValue={item.summary_lines?.join("\n") ?? ""} rows={4} />
             </label>
             <label className="min-w-0">
@@ -51,7 +56,7 @@ export function Editor({ item, note }: { item?: Story; note?: string }) {
               <textarea className={fieldClass + " py-2"} name="numeric_facts" defaultValue={item.numeric_facts?.join("\n") ?? ""} rows={4} />
             </label>
             <label className="min-w-0 sm:col-span-2">
-              시장 영향 · 가능성을 조건부로 작성
+              국내 시장 영향 · 서비스 해석임을 고려해 조건부로 작성
               <textarea className={fieldClass + " py-2"} name="market_impact" defaultValue={item.market_impact ?? ""} maxLength={240} rows={3} />
             </label>
           </>
@@ -131,8 +136,8 @@ export function NewsList({ groups, favorites, notes }: { groups: Group[]; favori
                 </form>
               )}
             </div>
-            <SourceLinks group={group} />
             {group.links.map(s => <StorySummary key={s.id} story={s} />)}
+            <SourceLinks group={group} />
             {notes && <Editor item={item} note={notes.get(item.id)} />}
           </Card>
         );

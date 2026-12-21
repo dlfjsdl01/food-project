@@ -20,6 +20,8 @@ export type Story = {
   summary_lines?: string[] | null;
   numeric_facts?: string[] | null;
   market_impact?: string | null;
+  /** Derived only while reading. Never persisted as an AI or administrator edit. */
+  reportYear?: number;
   summary_status?: "waiting" | "ready" | "title_only" | "retry" | "review" | "edited";
 };
 export type Group = { name: string; lead: Story; links: Story[] };
